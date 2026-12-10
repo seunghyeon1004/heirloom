@@ -1,5 +1,6 @@
 // Shared vault helpers used by the UI, the API routes and the integration test.
 import {
+  AccountRole,
   type Address,
   type TransactionSigner,
   fetchEncodedAccount,
@@ -14,6 +15,8 @@ import {
   decodeVault,
   findVaultPda,
   getClaimInstruction,
+  getCloseSettledInstruction,
+  getSweepUnclaimedInstruction,
   getDepositInstructionAsync,
   getGuardianPauseInstruction,
   getHeartbeatInstruction,
@@ -136,8 +139,28 @@ export async function ixHeartbeat(signer: TransactionSigner, owner: Address) {
   return getHeartbeatInstruction({ signer, vault: await vaultAddress(owner) });
 }
 
-export async function ixClaim(heir: TransactionSigner, owner: Address) {
-  return getClaimInstruction({ heir, vault: await vaultAddress(owner) });
+/**
+ * Claim the heir's share. The share is paid to `recipient` (default: the heir's
+ * own wallet). A brand-new heir wallet whose share is below the rent-exempt
+ * minimum (~0.00089 SOL) must name a funded recipient instead, or the program
+ * returns RecipientNotRentExempt.
+ */
+export async function ixClaim(heir: TransactionSigner, owner: Address, recipient: Address = heir.address) {
+  return getClaimInstruction({ heir, recipient, vault: await vaultAddress(owner) });
+}
+
+/** Permissionless: after the claim deadline, split what is left among heirs who claimed. */
+export async function ixSweepUnclaimed(owner: Address, claimedHeirs: Address[]) {
+  const ix = getSweepUnclaimedInstruction({ vault: await vaultAddress(owner) });
+  return {
+    ...ix,
+    accounts: [...ix.accounts, ...claimedHeirs.map((address) => ({ address, role: AccountRole.WRITABLE }))],
+  };
+}
+
+/** Permissionless: close a settled vault and return its rent to the owner. */
+export async function ixCloseSettled(owner: Address) {
+  return getCloseSettledInstruction({ vault: await vaultAddress(owner), owner });
 }
 
 export async function ixGuardianPause(guardian: TransactionSigner, owner: Address, secs: number) {

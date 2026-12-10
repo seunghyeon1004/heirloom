@@ -12,18 +12,22 @@ export const CLAIMED_EVENT_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([2
 
 export function getClaimedEventDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(CLAIMED_EVENT_DISCRIMINATOR); }
 
-export type ClaimedEvent = { vault: Address; heir: Address; amount: bigint; settled: boolean;  };
+export type ClaimedEvent = { vault: Address; heir: Address; amount: bigint; settled: boolean; 
+/** Account that received the share (the heir's wallet unless it named another). */
+recipient: Address;  };
 
-export type ClaimedEventArgs = { vault: Address | HasAddress; heir: Address | HasAddress; amount: number | bigint; settled: boolean;  };
+export type ClaimedEventArgs = { vault: Address | HasAddress; heir: Address | HasAddress; amount: number | bigint; settled: boolean; 
+/** Account that received the share (the heir's wallet unless it named another). */
+recipient: Address | HasAddress;  };
 
 /** Gets the encoder for {@link ClaimedEventArgs} event data. */
 export function getClaimedEventEncoder(): FixedSizeEncoder<ClaimedEventArgs> {
-    return getHiddenPrefixEncoder(getStructEncoder([['vault', getAddressEncoder()], ['heir', getAddressEncoder()], ['amount', getU64Encoder()], ['settled', getBooleanEncoder()]]), [getConstantEncoder(CLAIMED_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixEncoder(getStructEncoder([['vault', getAddressEncoder()], ['heir', getAddressEncoder()], ['amount', getU64Encoder()], ['settled', getBooleanEncoder()], ['recipient', getAddressEncoder()]]), [getConstantEncoder(CLAIMED_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the decoder for {@link ClaimedEvent} event data. */
 export function getClaimedEventDecoder(): FixedSizeDecoder<ClaimedEvent> {
-    return getHiddenPrefixDecoder(getStructDecoder([['vault', getAddressDecoder()], ['heir', getAddressDecoder()], ['amount', getU64Decoder()], ['settled', getBooleanDecoder()]]), [getConstantDecoder(CLAIMED_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixDecoder(getStructDecoder([['vault', getAddressDecoder()], ['heir', getAddressDecoder()], ['amount', getU64Decoder()], ['settled', getBooleanDecoder()], ['recipient', getAddressDecoder()]]), [getConstantDecoder(CLAIMED_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the codec for {@link ClaimedEvent} event data. */

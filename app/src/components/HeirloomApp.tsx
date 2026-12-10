@@ -403,8 +403,8 @@ function Deed({
         : view.phase === 'claimable'
           ? 'The timer ran out. Each heir can claim their share once.'
           : view.phase === 'claiming'
-            ? 'Shares are frozen on the balance at the first claim.'
-            : 'Every heir has claimed. The vault is closed to new activity.';
+            ? 'Shares are frozen on the balance at the first claim. The other heirs have one year from that claim.'
+            : 'Every share is paid out. The vault is closed to new activity.';
   const pausedNow = view.pausedUntil > now;
   return (
     <section className="sheet deed" aria-label="Vault">

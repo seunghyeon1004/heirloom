@@ -6,7 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { combineCodec, fixDecoderSize, fixEncoderSize, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
+import { combineCodec, fixDecoderSize, fixEncoderSize, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlySignerAccount, type ReadonlyUint8Array, type WritableAccount } from '@solana/kit';
 import { getAccountMetaFactory, type InstructionAccountInput, type InstructionAccountInputAddress, type InstructionSignerInput, type ResolvedInstructionAccount, type ResolvedInstructionAccountMeta } from '@solana/program-client-core';
 import { HEIRLOOM_PROGRAM_ADDRESS } from '../programs';
 
@@ -14,8 +14,8 @@ export const CLAIM_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([62, 198, 
 
 export function getClaimDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(CLAIM_DISCRIMINATOR); }
 
-export type ClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountHeir extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
-Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountHeir extends string ? WritableSignerAccount<TAccountHeir> & AccountSignerMeta<TAccountHeir> : TAccountHeir, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, ...TRemainingAccounts]>;
+export type ClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountHeir extends string | AccountMeta<string> = string, TAccountRecipient extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
+Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountHeir extends string ? ReadonlySignerAccount<TAccountHeir> & AccountSignerMeta<TAccountHeir> : TAccountHeir, TAccountRecipient extends string ? WritableAccount<TAccountRecipient> : TAccountRecipient, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, ...TRemainingAccounts]>;
 
 export type ClaimInstructionData = { discriminator: ReadonlyUint8Array;  };
 
@@ -33,13 +33,20 @@ export function getClaimInstructionDataCodec(): FixedSizeCodec<ClaimInstructionD
     return combineCodec(getClaimInstructionDataEncoder(), getClaimInstructionDataDecoder());
 }
 
-export type ClaimInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput> =  {
-  /** The heir claiming their share; also the recipient. */
+export type ClaimInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountRecipient extends InstructionAccountInput = InstructionAccountInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput> =  {
+  /** The heir claiming their share. Must sign; does not need any lamports. */
 heir: TAccountHeir;
+/**
+ * Where the heir wants the share paid. Usually the heir's own wallet; a
+ * brand-new heir wallet whose share is below the rent-exempt minimum can
+ * name any funded account instead (for example the fee payer), so a tiny
+ * share can always be claimed. The heir's signature authorizes the choice.
+ */
+recipient: TAccountRecipient;
 vault: TAccountVault;
 }
 
-export function getClaimInstruction<TAccountHeir extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: ClaimInput<TAccountHeir, TAccountVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): ClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>> {
+export function getClaimInstruction<TAccountHeir extends InstructionSignerInput, TAccountRecipient extends InstructionAccountInput, TAccountVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: ClaimInput<TAccountHeir, TAccountRecipient, TAccountVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): ClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountRecipient, InstructionAccountInputAddress<TAccountRecipient>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>> {
   // Program address.
 const programAddressInput = config?.programAddress ?? HEIRLOOM_PROGRAM_ADDRESS;
 const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
@@ -48,26 +55,33 @@ const programAddress = typeof programAddressInput === 'string' ? programAddressI
 const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
 
  // Original accounts.
-const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true } }
+const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: false }, recipient: { value: input.recipient ?? null, isSigner: false, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true } }
 const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
 
 
 
 
-return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("vault", accounts.vault)], data: getClaimInstructionDataEncoder().encode({}), programAddress } as ClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>>);
+return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("recipient", accounts.recipient), getAccountMeta("vault", accounts.vault)], data: getClaimInstructionDataEncoder().encode({}), programAddress } as ClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountRecipient, InstructionAccountInputAddress<TAccountRecipient>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>>);
 }
 
 export type ParsedClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[]> = { programAddress: Address<TProgram>;
 accounts: {
-/** The heir claiming their share; also the recipient. */
+/** The heir claiming their share. Must sign; does not need any lamports. */
 heir: TAccountMetas[0];
-vault: TAccountMetas[1];
+/**
+ * Where the heir wants the share paid. Usually the heir's own wallet; a
+ * brand-new heir wallet whose share is below the rent-exempt minimum can
+ * name any funded account instead (for example the fee payer), so a tiny
+ * share can always be claimed. The heir's signature authorizes the choice.
+ */
+recipient: TAccountMetas[1];
+vault: TAccountMetas[2];
 };
 data: ClaimInstructionData; };
 
 export function parseClaimInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>): ParsedClaimInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
-  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 2 });
+  if (instruction.accounts.length < 3) {
+  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 3 });
 }
 let accountIndex = 0;
 const getNextAccount = () => {
@@ -75,5 +89,5 @@ const getNextAccount = () => {
   accountIndex += 1;
   return accountMeta;
 }
-  return { programAddress: instruction.programAddress, accounts: { heir: getNextAccount(), vault: getNextAccount() }, data: getClaimInstructionDataDecoder().decode(instruction.data) };
+  return { programAddress: instruction.programAddress, accounts: { heir: getNextAccount(), recipient: getNextAccount(), vault: getNextAccount() }, data: getClaimInstructionDataDecoder().decode(instruction.data) };
 }

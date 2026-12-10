@@ -13,7 +13,9 @@ import {
   ixDeposit,
   ixHeartbeat,
   ixClaim,
+  ixCloseSettled,
   ixGuardianPause,
+  ixSweepUnclaimed,
   VaultStatus,
 } from '../src/lib/heirloom';
 
@@ -92,4 +94,46 @@ test('create, check in, expire, claim 60/40 through the Kit client', async () =>
   v = (await fetchVault(client.rpc, owner.address))!;
   assert.equal(v.data.status, VaultStatus.Settled);
   assert.equal(v.lamports, rentMin);
+
+  // Anyone may close the settled vault; the rent goes back to the owner.
+  const o0 = (await client.rpc.getBalance(owner.address).send()).value;
+  await send([await ixCloseSettled(owner.address)]);
+  const o1 = (await client.rpc.getBalance(owner.address).send()).value;
+  assert.equal(o1 - o0, rentMin);
+  assert.equal(await fetchVault(client.rpc, owner.address), null);
+});
+
+test('a lost heir key: after the claim deadline the rest is swept to the heir who claimed', async () => {
+  const owner = await generateKeyPairSigner();
+  const heirA = await generateKeyPairSigner();
+  const lost = await generateKeyPairSigner();
+  for (const k of [owner, heirA]) client.surfnet.fundSol(k.address, 5 * SOL);
+  await send([
+    await ixInitialize({
+      owner,
+      heirs: [
+        { key: heirA.address, shareBps: 7000 },
+        { key: lost.address, shareBps: 3000 },
+      ],
+      intervalSecs: 60,
+      graceSecs: 0,
+      guardian: null,
+    }),
+    await ixDeposit(owner, BigInt(SOL)),
+  ]);
+  let v = (await fetchVault(client.rpc, owner.address))!;
+  client.surfnet.timeTravelToTimestamp((Number(v.data.lastHeartbeat) + 61) * 1000);
+  await send([await ixClaim(heirA, owner.address)]);
+  v = (await fetchVault(client.rpc, owner.address))!;
+  const firstClaim = Number(v.data.pausedUntil); // first-claim time once Claiming
+
+  // Before the deadline the sweep is refused.
+  await assert.rejects(send([await ixSweepUnclaimed(owner.address, [heirA.address])]));
+  client.surfnet.timeTravelToTimestamp((firstClaim + 365 * 24 * 3600 + 5) * 1000);
+  const a0 = (await client.rpc.getBalance(heirA.address).send()).value;
+  await send([await ixSweepUnclaimed(owner.address, [heirA.address])]);
+  const a1 = (await client.rpc.getBalance(heirA.address).send()).value;
+  assert.equal(a1 - a0, lamports(300_000_000n));
+  v = (await fetchVault(client.rpc, owner.address))!;
+  assert.equal(v.data.status, VaultStatus.Settled);
 });

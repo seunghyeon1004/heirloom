@@ -8,6 +8,8 @@
 
 import type { ReadonlyUint8Array } from '@solana/kit';
 
+export const CLAIM_WINDOW_SECS: bigint = 31536000n;
+
 export const MAX_GRACE_SECS: bigint = 31536000n;
 
 export const MAX_HEIRS: number = 5;

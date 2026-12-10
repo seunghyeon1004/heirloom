@@ -12,6 +12,8 @@ export * from './deposited';
 export * from './guardianPaused';
 export * from './guideHashSet';
 export * from './heartbeat';
+export * from './unclaimedSwept';
 export * from './vaultCancelled';
+export * from './vaultClosed';
 export * from './vaultCreated';
 export * from './withdrawn';

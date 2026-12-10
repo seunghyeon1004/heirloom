@@ -8,10 +8,12 @@
 
 export * from './cancel';
 export * from './claim';
+export * from './closeSettled';
 export * from './deposit';
 export * from './guardianPause';
 export * from './heartbeat';
 export * from './initialize';
 export * from './setGuideHash';
+export * from './sweepUnclaimed';
 export * from './updateConfig';
 export * from './withdraw';
