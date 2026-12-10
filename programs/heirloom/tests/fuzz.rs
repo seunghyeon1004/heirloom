@@ -1,0 +1,826 @@
+//! Stateful fuzzing: random instruction sequences against the compiled program
+//! in LiteSVM, with a small reference model and the invariants from
+//! docs/SECURITY_REVIEW.md checked after every single step.
+//!
+//! Run longer with e.g. `PROPTEST_CASES=20000 cargo test --release --test fuzz`.
+use {
+    anchor_lang::{
+        prelude::{AccountMeta, Clock, Pubkey},
+        solana_program::{instruction::Instruction, system_instruction, system_program},
+        AccountDeserialize, InstructionData, ToAccountMetas,
+    },
+    heirloom::{state::Heir, Vault, VaultStatus, VAULT_SEED},
+    litesvm::LiteSVM,
+    proptest::prelude::*,
+    solana_keypair::Keypair,
+    solana_message::{Message, VersionedMessage},
+    solana_signer::Signer,
+    solana_transaction::versioned::VersionedTransaction,
+    std::sync::atomic::{AtomicU64, Ordering},
+};
+
+const SOL: u64 = 1_000_000_000;
+const MAX_PAUSE: i64 = heirloom::MAX_PAUSE_SECS;
+const T0: i64 = 1_700_000_000;
+
+fn pid() -> Pubkey {
+    heirloom::id()
+}
+
+fn vault_pda(owner: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[VAULT_SEED, owner.as_ref()], &pid()).0
+}
+
+fn rank(s: VaultStatus) -> u8 {
+    match s {
+        VaultStatus::Active => 0,
+        VaultStatus::Claiming => 1,
+        VaultStatus::Settled => 2,
+    }
+}
+
+/// Turn a seed into `n` positive basis-point shares that add up to 10 000,
+/// biased towards lopsided splits (a 1 bps heir is the interesting case).
+fn shares_from(seed: u64, n: usize) -> Vec<u16> {
+    let mut x = seed | 1;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x
+    };
+    let mut left = 10_000u32 - n as u32; // every heir gets at least 1
+    let mut out = vec![1u16; n];
+    for (i, s) in out.iter_mut().enumerate() {
+        let take = if i == n - 1 {
+            left
+        } else if next() % 3 == 0 {
+            0
+        } else {
+            (next() % (left as u64 + 1)) as u32
+        };
+        *s += take as u16;
+        left -= take;
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
+enum Op {
+    Deposit(u64),
+    Withdraw(u64),
+    /// 0 owner, 1 relay, 2 guardian, 3 stranger, 4 first heir
+    Heartbeat(u8),
+    Pause(u8, i64),
+    /// heir index (out of range = stranger), recipient selector
+    Claim(u8, u8),
+    Update { shares: Option<u64>, interval: Option<i64>, grace: Option<i64> },
+    SetGuide(u8),
+    Advance(i64),
+    Stray(u64),
+    Cancel,
+    /// permissionless sweep after the claim deadline
+    Sweep,
+    CloseSettled,
+}
+
+#[derive(Debug, Clone)]
+struct Setup {
+    n_heirs: usize,
+    share_seed: u64,
+    funded_mask: u8,
+    deposit: u64,
+    interval: i64,
+    grace: i64,
+}
+
+fn amount() -> impl Strategy<Value = u64> {
+    prop_oneof![
+        3 => 1u64..2_000_000,
+        3 => 1u64..=5 * SOL,
+        1 => Just(0u64),
+        1 => Just(u64::MAX),
+    ]
+}
+
+fn setup_strategy() -> impl Strategy<Value = Setup> {
+    (1usize..=5, any::<u64>(), any::<u8>(), amount(), 60i64..=3_600, 0i64..=600).prop_map(
+        |(n_heirs, share_seed, funded_mask, deposit, interval, grace)| Setup {
+            n_heirs,
+            share_seed,
+            funded_mask,
+            deposit: deposit.min(50 * SOL),
+            interval,
+            grace,
+        },
+    )
+}
+
+fn op_strategy() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        12 => amount().prop_map(Op::Deposit),
+        8 => amount().prop_map(Op::Withdraw),
+        12 => (0u8..5).prop_map(Op::Heartbeat),
+        12 => (
+            prop_oneof![3 => Just(2u8), 1 => 0u8..5],
+            prop_oneof![1 => Just(0i64), 1 => Just(-5), 6 => 1i64..=MAX_PAUSE + 10, 2 => Just(MAX_PAUSE)]
+        )
+            .prop_map(|(w, s)| Op::Pause(w, s)),
+        32 => ((0u8..7), (0u8..3)).prop_map(|(i, r)| Op::Claim(i, r)),
+        8 => (
+            proptest::option::of(any::<u64>()),
+            proptest::option::of(prop_oneof![30i64..=4_000, Just(i64::MAX)]),
+            proptest::option::of(prop_oneof![-5i64..=700, Just(i64::MAX)]),
+        )
+            .prop_map(|(shares, interval, grace)| Op::Update { shares, interval, grace }),
+        4 => any::<u8>().prop_map(Op::SetGuide),
+        24 => prop_oneof![0i64..=200, 0i64..=5_000, Just(40 * 24 * 3600), Just(400 * 24 * 3600)]
+            .prop_map(Op::Advance),
+        8 => prop_oneof![1u64..1_000_000, 1u64..=SOL].prop_map(Op::Stray),
+        1 => Just(Op::Cancel),
+        8 => Just(Op::Sweep),
+        4 => Just(Op::CloseSettled),
+    ]
+}
+
+struct World {
+    svm: LiteSVM,
+    payer: Keypair,
+    /// A funded wallet (not a fee payer) that heirs may name as recipient.
+    bank: Pubkey,
+    owner: Keypair,
+    relay: Keypair,
+    guardian: Keypair,
+    stranger: Keypair,
+    heirs: Vec<Keypair>,
+    // reference model
+    paid: Vec<u64>,
+    stray_after_snapshot: u64,
+    last_pause_at: i64,
+    /// Time of the first successful claim, tracked by the model itself.
+    first_claim_at: Option<i64>,
+    frozen: Option<Vault>,
+    outsiders_start: [u64; 3],
+    steps: Vec<String>,
+}
+
+impl World {
+    fn new(s: &Setup) -> Self {
+        let mut svm = LiteSVM::new();
+        let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/heirloom.so"));
+        svm.add_program(pid(), bytes).unwrap();
+        let mut w = World {
+            svm,
+            payer: Keypair::new(),
+            bank: Pubkey::new_unique(),
+            owner: Keypair::new(),
+            relay: Keypair::new(),
+            guardian: Keypair::new(),
+            stranger: Keypair::new(),
+            heirs: (0..s.n_heirs).map(|_| Keypair::new()).collect(),
+            paid: vec![0; s.n_heirs],
+            stray_after_snapshot: 0,
+            last_pause_at: 0,
+            first_claim_at: None,
+            frozen: None,
+            outsiders_start: [0; 3],
+            steps: vec![],
+        };
+        for k in [w.payer.pubkey(), w.bank, w.owner.pubkey(), w.relay.pubkey(), w.guardian.pubkey(), w.stranger.pubkey()] {
+            w.svm.airdrop(&k, 1_000 * SOL).unwrap();
+        }
+        for (i, h) in w.heirs.iter().enumerate() {
+            // Some heirs are brand-new wallets with zero lamports.
+            if s.funded_mask & (1 << i) != 0 {
+                w.svm.airdrop(&h.pubkey(), SOL).unwrap();
+            }
+        }
+        w.set_time(T0);
+        let heirs = w.heir_list(s.share_seed);
+        let ix = w.init_ix(heirs, s.interval, s.grace);
+        let owner = w.owner.insecure_clone();
+        w.send(ix, &[&owner]).expect("valid initialize");
+        if s.deposit > 0 {
+            let ix = w.deposit_ix(s.deposit);
+            w.send(ix, &[&owner]).expect("valid deposit");
+        }
+        w.outsiders_start = [w.lamports(&w.stranger.pubkey()), w.lamports(&w.guardian.pubkey()), w.lamports(&w.relay.pubkey())];
+        w
+    }
+
+    fn heir_list(&self, seed: u64) -> Vec<Heir> {
+        let shares = shares_from(seed, self.heirs.len());
+        self.heirs.iter().zip(shares).map(|(k, s)| Heir { key: k.pubkey(), share_bps: s }).collect()
+    }
+
+    fn now(&self) -> i64 {
+        self.svm.get_sysvar::<Clock>().unix_timestamp
+    }
+
+    fn set_time(&mut self, t: i64) {
+        let mut c = self.svm.get_sysvar::<Clock>();
+        c.unix_timestamp = t;
+        self.svm.set_sysvar(&c);
+    }
+
+    fn send(&mut self, ix: Instruction, signers: &[&Keypair]) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let bh = self.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(&[ix], Some(&self.payer.pubkey()), &bh);
+        let mut all: Vec<&Keypair> = vec![&self.payer];
+        all.extend(signers.iter().copied().filter(|k| k.pubkey() != self.payer.pubkey()));
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &all).map_err(|e| e.to_string())?;
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+
+    fn vault_key(&self) -> Pubkey {
+        vault_pda(&self.owner.pubkey())
+    }
+
+    fn vault(&self) -> Option<Vault> {
+        let acc = self.svm.get_account(&self.vault_key())?;
+        if acc.owner != pid() || acc.data.is_empty() {
+            return None;
+        }
+        Vault::try_deserialize(&mut acc.data.as_slice()).ok()
+    }
+
+    fn lamports(&self, k: &Pubkey) -> u64 {
+        self.svm.get_account(k).map(|a| a.lamports).unwrap_or(0)
+    }
+
+    fn rent_min(&self) -> u64 {
+        self.svm.minimum_balance_for_rent_exemption(8 + <Vault as anchor_lang::Space>::INIT_SPACE)
+    }
+
+    fn withdrawable(&self) -> u64 {
+        self.lamports(&self.vault_key()).saturating_sub(self.rent_min())
+    }
+
+    fn init_ix(&self, heirs: Vec<Heir>, interval: i64, grace: i64) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Initialize {
+                heirs,
+                checkin_interval_secs: interval,
+                grace_period_secs: grace,
+                guardian: Some(self.guardian.pubkey()),
+                heartbeat_authority: Some(self.relay.pubkey()),
+            }
+            .data(),
+            heirloom::accounts::Initialize {
+                owner: self.owner.pubkey(),
+                vault: self.vault_key(),
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn deposit_ix(&self, amount: u64) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Deposit { amount }.data(),
+            heirloom::accounts::Deposit {
+                owner: self.owner.pubkey(),
+                vault: self.vault_key(),
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn owner_ix(&self, data: Vec<u8>) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &data,
+            heirloom::accounts::OwnerAction { owner: self.owner.pubkey(), vault: self.vault_key() }
+                .to_account_metas(None),
+        )
+    }
+
+    fn claim_ix(&self, heir: &Pubkey, recipient: &Pubkey) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Claim {}.data(),
+            heirloom::accounts::Claim { heir: *heir, recipient: *recipient, vault: self.vault_key() }
+                .to_account_metas(None),
+        )
+    }
+
+    fn sweep_ix(&self, v: &Vault) -> Instruction {
+        let mut metas = heirloom::accounts::SweepUnclaimed { vault: self.vault_key() }.to_account_metas(None);
+        for (i, h) in v.heirs.iter().enumerate() {
+            if v.claimed_bitmap & (1 << i) != 0 {
+                metas.push(AccountMeta::new(h.key, false));
+            }
+        }
+        Instruction::new_with_bytes(pid(), &heirloom::instruction::SweepUnclaimed {}.data(), metas)
+    }
+
+    fn close_ix(&self) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::CloseSettled {}.data(),
+            heirloom::accounts::CloseSettled { vault: self.vault_key(), owner: self.owner.pubkey() }
+                .to_account_metas(None),
+        )
+    }
+
+    /// Where a claim pays out. 0: the heir's own wallet, 1: a funded wallet,
+    /// 2: a brand-new empty wallet.
+    fn recipient(&self, heir: &Pubkey, sel: u8) -> Pubkey {
+        match sel {
+            0 => *heir,
+            1 => self.bank,
+            _ => Pubkey::new_unique(),
+        }
+    }
+
+    // ---------------- one step: run the op, then check every invariant ----------------
+
+    fn step(&mut self, op: &Op) -> Result<(), TestCaseError> {
+        self.steps.push(format!("{op:?}"));
+        let pre = self.vault();
+        let pre_vault_lamports = self.lamports(&self.vault_key());
+        let pre_owner_lamports = self.lamports(&self.owner.pubkey());
+        let now = self.now();
+        let owner = self.owner.insecure_clone();
+        let active = pre.as_ref().map(|v| v.status == VaultStatus::Active).unwrap_or(false);
+
+        match op.clone() {
+            Op::Deposit(amount) => {
+                let ix = self.deposit_ix(amount);
+                let r = self.send(ix, &[&owner]);
+                let should = active && amount > 0 && amount <= pre_owner_lamports;
+                prop_assert_eq!(r.is_ok(), should, "deposit {:?}", r);
+                if should {
+                    prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault_lamports + amount);
+                    self.check_touched(now)?;
+                }
+            }
+            Op::Withdraw(amount) => {
+                let available = self.withdrawable();
+                let ix = self.owner_ix(heirloom::instruction::Withdraw { amount }.data());
+                let r = self.send(ix, &[&owner]);
+                let should = active && amount > 0 && amount <= available;
+                prop_assert_eq!(r.is_ok(), should, "withdraw {:?}", r);
+                if should {
+                    prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault_lamports - amount);
+                    prop_assert_eq!(self.lamports(&owner.pubkey()), pre_owner_lamports + amount);
+                    self.check_touched(now)?;
+                }
+            }
+            Op::Heartbeat(who) => {
+                let k = self.actor(who);
+                let ix = Instruction::new_with_bytes(
+                    pid(),
+                    &heirloom::instruction::Heartbeat {}.data(),
+                    heirloom::accounts::CheckIn { signer: k.pubkey(), vault: self.vault_key() }.to_account_metas(None),
+                );
+                let r = self.send(ix, &[&k]);
+                let allowed = k.pubkey() == owner.pubkey() || k.pubkey() == self.relay.pubkey();
+                prop_assert_eq!(r.is_ok(), active && allowed, "heartbeat by {} {:?}", who, r);
+                // Neither the owner's nor the relay's heartbeat moves money.
+                prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault_lamports);
+                if r.is_ok() {
+                    self.check_touched(now)?;
+                }
+            }
+            Op::Pause(who, secs) => {
+                let k = self.actor(who);
+                let ix = Instruction::new_with_bytes(
+                    pid(),
+                    &heirloom::instruction::GuardianPause { pause_secs: secs }.data(),
+                    heirloom::accounts::GuardianPause { guardian: k.pubkey(), vault: self.vault_key() }
+                        .to_account_metas(None),
+                );
+                let r = self.send(ix, &[&k]);
+                let should = active
+                    && k.pubkey() == self.guardian.pubkey()
+                    && secs > 0
+                    && secs <= MAX_PAUSE
+                    && pre.as_ref().unwrap().pauses_used < heirloom::MAX_PAUSES;
+                prop_assert_eq!(r.is_ok(), should, "pause {} {} {:?}", who, secs, r);
+                prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault_lamports, "guardian moved money");
+                if should {
+                    self.last_pause_at = now;
+                    let v = self.vault().unwrap();
+                    let p = pre.as_ref().unwrap();
+                    prop_assert_eq!(v.pauses_used, p.pauses_used + 1);
+                    prop_assert_eq!(v.paused_until, p.paused_until.max(now + secs));
+                    prop_assert_eq!(v.last_heartbeat, p.last_heartbeat, "guardian must not reset the timer");
+                }
+            }
+            Op::Claim(idx, sel) => self.claim_step(idx as usize, sel, pre.as_ref(), now)?,
+            Op::Update { shares, interval, grace } => {
+                let heirs = shares.map(|s| self.heir_list(s));
+                let ix = self.owner_ix(
+                    heirloom::instruction::UpdateConfig {
+                        heirs,
+                        checkin_interval_secs: interval,
+                        grace_period_secs: grace,
+                        guardian: None,
+                        heartbeat_authority: None,
+                    }
+                    .data(),
+                );
+                let r = self.send(ix, &[&owner]);
+                if let Some(p) = pre.as_ref() {
+                    let i = interval.unwrap_or(p.checkin_interval_secs);
+                    let g = grace.unwrap_or(p.grace_period_secs);
+                    let valid = (heirloom::MIN_INTERVAL_SECS..=heirloom::MAX_INTERVAL_SECS).contains(&i)
+                        && (0..=heirloom::MAX_GRACE_SECS).contains(&g);
+                    prop_assert_eq!(r.is_ok(), active && valid, "update {:?}", r);
+                } else {
+                    prop_assert!(r.is_err());
+                }
+                self.check_money_unchanged(pre.as_ref(), pre_vault_lamports)?;
+                if r.is_ok() {
+                    self.check_touched(now)?;
+                }
+            }
+            Op::SetGuide(b) => {
+                let ix = self.owner_ix(heirloom::instruction::SetGuideHash { guide_hash: [b; 32] }.data());
+                let r = self.send(ix, &[&owner]);
+                prop_assert_eq!(r.is_ok(), active, "set_guide_hash {:?}", r);
+                self.check_money_unchanged(pre.as_ref(), pre_vault_lamports)?;
+                if r.is_ok() {
+                    prop_assert_eq!(self.vault().unwrap().guide_hash, [b; 32]);
+                    self.check_touched(now)?;
+                }
+            }
+            Op::Advance(secs) => self.set_time(now + secs),
+            Op::Stray(amount) => {
+                let ix = system_instruction::transfer(&self.payer.pubkey(), &self.vault_key(), amount);
+                if self.send(ix, &[]).is_ok() && !active && pre.is_some() {
+                    self.stray_after_snapshot += amount;
+                }
+            }
+            Op::Cancel => {
+                let ix = Instruction::new_with_bytes(
+                    pid(),
+                    &heirloom::instruction::Cancel {}.data(),
+                    heirloom::accounts::Cancel { owner: owner.pubkey(), vault: self.vault_key() }.to_account_metas(None),
+                );
+                let r = self.send(ix, &[&owner]);
+                prop_assert_eq!(r.is_ok(), active, "cancel {:?}", r);
+                if r.is_ok() {
+                    prop_assert_eq!(self.lamports(&owner.pubkey()), pre_owner_lamports + pre_vault_lamports);
+                    prop_assert!(self.vault().is_none());
+                }
+            }
+            Op::Sweep => self.sweep_step(pre.as_ref(), now, pre_vault_lamports)?,
+            Op::CloseSettled => {
+                let ix = self.close_ix();
+                let r = self.send(ix, &[]);
+                let settled = pre.as_ref().map(|v| v.status == VaultStatus::Settled).unwrap_or(false);
+                prop_assert_eq!(r.is_ok(), settled, "close_settled {:?}", r);
+                if settled {
+                    // Rent and anything that arrived after settlement go back to the owner.
+                    prop_assert_eq!(self.lamports(&owner.pubkey()), pre_owner_lamports + pre_vault_lamports);
+                    prop_assert!(self.vault().is_none());
+                }
+            }
+        }
+        self.check_global(pre.as_ref())?;
+        self.check_liveness()
+    }
+
+    fn actor(&self, who: u8) -> Keypair {
+        match who {
+            0 => self.owner.insecure_clone(),
+            1 => self.relay.insecure_clone(),
+            2 => self.guardian.insecure_clone(),
+            3 => self.stranger.insecure_clone(),
+            _ => self.heirs[0].insecure_clone(),
+        }
+    }
+
+    fn check_touched(&self, now: i64) -> Result<(), TestCaseError> {
+        let v = self.vault().unwrap();
+        prop_assert_eq!(v.last_heartbeat, now);
+        prop_assert_eq!(v.paused_until, 0);
+        prop_assert_eq!(v.pauses_used, 0);
+        Ok(())
+    }
+
+    fn check_money_unchanged(&self, pre: Option<&Vault>, pre_lamports: u64) -> Result<(), TestCaseError> {
+        prop_assert_eq!(self.lamports(&self.vault_key()), pre_lamports, "config change moved money");
+        if let (Some(p), Some(v)) = (pre, self.vault()) {
+            prop_assert_eq!(v.claim_snapshot, p.claim_snapshot);
+            prop_assert_eq!(v.claimed_total, p.claimed_total);
+            prop_assert_eq!(v.claimed_bitmap, p.claimed_bitmap);
+            prop_assert_eq!(v.status, p.status);
+        }
+        Ok(())
+    }
+
+    fn claim_step(&mut self, idx: usize, sel: u8, pre: Option<&Vault>, now: i64) -> Result<(), TestCaseError> {
+        let is_heir = idx < self.heirs.len();
+        let signer = if is_heir { self.heirs[idx].insecure_clone() } else { self.stranger.insecure_clone() };
+        let to = self.recipient(&signer.pubkey(), sel);
+        let pre_to = self.lamports(&to);
+        let pre_vault = self.lamports(&self.vault_key());
+        let available = self.withdrawable();
+        let ix = self.claim_ix(&signer.pubkey(), &to);
+        let r = self.send(ix, &[&signer]);
+
+        let Some(p) = pre else {
+            prop_assert!(r.is_err(), "claim on a missing vault succeeded");
+            return Ok(());
+        };
+        if !is_heir {
+            prop_assert!(r.is_err(), "non-heir claim succeeded");
+            prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault);
+            return Ok(());
+        }
+        let bit = 1u8 << idx;
+        let open = p.status != VaultStatus::Settled && p.claimed_bitmap & bit == 0;
+        let unlock = (p.last_heartbeat + p.checkin_interval_secs + p.grace_period_secs).max(p.paused_until);
+        let unlocked = now >= unlock;
+        let snapshot = if p.status == VaultStatus::Active { available } else { p.claim_snapshot };
+        let last = (p.claimed_bitmap | bit).count_ones() as usize == p.heirs.len();
+        let owed = if last {
+            available
+        } else {
+            (snapshot as u128 * p.heirs[idx].share_bps as u128 / 10_000) as u64
+        };
+
+        if !(open && unlocked) {
+            prop_assert!(r.is_err(), "claim succeeded while locked/claimed/settled");
+            prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault);
+            return Ok(());
+        }
+        if !self.payable_before(pre_to, owed) {
+            // The only legitimate failure: the chosen recipient would be left
+            // below the rent-exempt minimum. The heir can retry with another one.
+            prop_assert!(r.is_err());
+            prop_assert!(r.as_ref().unwrap_err().contains("RecipientNotRentExempt"), "{:?}", r);
+            return Ok(());
+        }
+        prop_assert!(r.is_ok(), "eligible claim failed: {:?}", r);
+        prop_assert_eq!(self.lamports(&to), pre_to + owed, "wrong payout");
+        prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault - owed);
+        if p.status == VaultStatus::Active {
+            self.first_claim_at = Some(now);
+            self.frozen = self.vault();
+            prop_assert_eq!(self.vault().unwrap().claim_snapshot, available);
+        }
+        self.paid[idx] += owed;
+        Ok(())
+    }
+
+    fn payable_before(&self, pre_to: u64, amount: u64) -> bool {
+        amount == 0 || pre_to > 0 || amount >= self.svm.minimum_balance_for_rent_exemption(0)
+    }
+
+    fn sweep_step(&mut self, pre: Option<&Vault>, now: i64, pre_vault: u64) -> Result<(), TestCaseError> {
+        let Some(p) = pre else {
+            return Ok(());
+        };
+        let before: Vec<u64> = self.heirs.iter().map(|h| self.lamports(&h.pubkey())).collect();
+        let ix = self.sweep_ix(p);
+        let r = self.send(ix, &[]);
+        let due = p.status == VaultStatus::Claiming && now >= self.deadline();
+        if !due {
+            prop_assert!(r.is_err(), "sweep before the deadline succeeded");
+            prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault);
+            return Ok(());
+        }
+        if let Err(e) = &r {
+            // Allowed only when no claimed heir's wallet can take its portion.
+            prop_assert!(e.contains("RecipientNotRentExempt"), "{}", e);
+            return Ok(());
+        }
+        let v = self.vault().unwrap();
+        prop_assert_eq!(v.status, VaultStatus::Settled);
+        prop_assert_eq!(self.lamports(&self.vault_key()), self.rent_min());
+        let mut got = 0;
+        for (i, h) in self.heirs.iter().enumerate() {
+            let d = self.lamports(&h.pubkey()) - before[i];
+            // Heirs who never claimed get nothing from the sweep.
+            if p.claimed_bitmap & (1 << i) == 0 {
+                prop_assert_eq!(d, 0);
+            }
+            self.paid[i] += d;
+            got += d;
+        }
+        prop_assert_eq!(got, pre_vault - self.rent_min());
+        Ok(())
+    }
+
+    fn check_global(&self, pre: Option<&Vault>) -> Result<(), TestCaseError> {
+        // Outsiders (stranger, guardian, relay) never gain lamports; fees come from `payer`.
+        let now_out = [
+            self.lamports(&self.stranger.pubkey()),
+            self.lamports(&self.guardian.pubkey()),
+            self.lamports(&self.relay.pubkey()),
+        ];
+        for (a, b) in now_out.iter().zip(self.outsiders_start.iter()) {
+            prop_assert!(a <= b, "a non-heir was paid");
+        }
+        let Some(v) = self.vault() else {
+            return Ok(());
+        };
+        if let Some(p) = pre {
+            prop_assert!(rank(v.status) >= rank(p.status), "status moved backwards");
+        }
+        prop_assert!(v.pauses_used <= heirloom::MAX_PAUSES);
+        if v.status == VaultStatus::Active && v.paused_until != 0 {
+            prop_assert!(v.paused_until <= self.last_pause_at + MAX_PAUSE, "pause beyond 30 days");
+        }
+        prop_assert!(self.lamports(&self.vault_key()) >= self.rent_min(), "vault below rent minimum");
+        let paid: u64 = self.paid.iter().sum();
+        prop_assert_eq!(v.claimed_total, paid, "claimed_total drifted from what was paid");
+        if v.status == VaultStatus::Active {
+            prop_assert_eq!(v.claimed_bitmap, 0);
+            prop_assert_eq!(paid, 0);
+        }
+        if let Some(f) = &self.frozen {
+            // After the first claim nothing but the claim bookkeeping can change.
+            prop_assert_eq!(&v.heirs, &f.heirs);
+            prop_assert_eq!(v.checkin_interval_secs, f.checkin_interval_secs);
+            prop_assert_eq!(v.grace_period_secs, f.grace_period_secs);
+            prop_assert_eq!(v.last_heartbeat, f.last_heartbeat);
+            prop_assert_eq!(v.paused_until, f.paused_until);
+            prop_assert_eq!(v.claim_snapshot, f.claim_snapshot);
+            prop_assert_eq!(v.guide_hash, f.guide_hash);
+            prop_assert_eq!(v.guardian, f.guardian);
+            prop_assert_eq!(v.heartbeat_authority, f.heartbeat_authority);
+        }
+        if v.status == VaultStatus::Settled {
+            // Total paid = snapshot + every stray lamport that arrived before settlement.
+            prop_assert_eq!(paid, v.claim_snapshot + self.stray_before_settlement());
+        }
+        Ok(())
+    }
+
+    /// Strays that arrived between the snapshot and settlement. Anything above
+    /// rent in a settled vault arrived after settlement (close_settled returns it).
+    fn stray_before_settlement(&self) -> u64 {
+        let late = self.lamports(&self.vault_key()) - self.rent_min();
+        self.stray_after_snapshot - late
+    }
+
+    /// Liveness, checked on a copy of the chain: (1) if every heir shows up,
+    /// each one can claim and the vault settles with the full pot paid out;
+    /// (2) if only some heirs ever show up, the vault still settles once the
+    /// claim deadline passes.
+    fn check_liveness(&self) -> Result<(), TestCaseError> {
+        let Some(v) = self.vault() else {
+            return Ok(());
+        };
+        if v.status == VaultStatus::Settled {
+            return Ok(());
+        }
+        // (1) everyone claims, each picking a payable recipient.
+        let mut sim = self.fork();
+        let unlock = (v.last_heartbeat + v.checkin_interval_secs + v.grace_period_secs).max(v.paused_until);
+        sim.set_time(unlock.max(sim.now()));
+        for i in 0..sim.heirs.len() {
+            if v.claimed_bitmap & (1 << i) != 0 {
+                continue;
+            }
+            let h = sim.heirs[i].insecure_clone();
+            let ix = sim.claim_ix(&h.pubkey(), &h.pubkey());
+            if sim.send(ix, &[&h]).is_err() {
+                // Retry through a funded recipient, which is always possible.
+                let to = sim.bank;
+                let ix = sim.claim_ix(&h.pubkey(), &to);
+                let r = sim.send(ix, &[&h]);
+                prop_assert!(r.is_ok(), "heir {} can never claim: {:?}\nsteps: {:?}", i, r, self.steps);
+            }
+        }
+        let after = sim.vault().unwrap();
+        prop_assert_eq!(after.status, VaultStatus::Settled);
+        prop_assert_eq!(sim.lamports(&sim.vault_key()), sim.rent_min());
+
+        // (2) only heir 0 ever shows up; the rest lost their keys.
+        let mut sim = self.fork();
+        sim.set_time(unlock.max(sim.now()));
+        if v.status == VaultStatus::Active {
+            let h = sim.heirs[0].insecure_clone();
+            let to = sim.bank;
+            let ix = sim.claim_ix(&h.pubkey(), &to);
+            prop_assert!(sim.send(ix, &[&h]).is_ok());
+            sim.first_claim_at = Some(sim.now());
+        }
+        let v2 = sim.vault().unwrap();
+        if v2.status == VaultStatus::Claiming {
+            sim.set_time(sim.deadline().max(sim.now()));
+            // Make sure at least one claimed heir can receive (anyone may top up a wallet).
+            for (i, h) in v2.heirs.iter().enumerate() {
+                if v2.claimed_bitmap & (1 << i) != 0 {
+                    sim.svm.airdrop(&h.key, SOL).unwrap();
+                }
+            }
+            let ix = sim.sweep_ix(&v2);
+            let r = sim.send(ix, &[]);
+            prop_assert!(r.is_ok(), "vault can never settle after the deadline: {:?}\nsteps: {:?}", r, self.steps);
+            prop_assert_eq!(sim.vault().unwrap().status, VaultStatus::Settled);
+            prop_assert_eq!(sim.lamports(&sim.vault_key()), sim.rent_min());
+        }
+        Ok(())
+    }
+
+    fn fork(&self) -> World {
+        World {
+            svm: self.svm.clone(),
+            payer: self.payer.insecure_clone(),
+            bank: self.bank,
+            owner: self.owner.insecure_clone(),
+            relay: self.relay.insecure_clone(),
+            guardian: self.guardian.insecure_clone(),
+            stranger: self.stranger.insecure_clone(),
+            heirs: self.heirs.iter().map(|k| k.insecure_clone()).collect(),
+            paid: self.paid.clone(),
+            stray_after_snapshot: self.stray_after_snapshot,
+            last_pause_at: self.last_pause_at,
+            first_claim_at: self.first_claim_at,
+            frozen: self.frozen.clone(),
+            outsiders_start: self.outsiders_start,
+            steps: vec![],
+        }
+    }
+}
+
+impl World {
+    /// The model's own claim deadline: one window after the first claim.
+    fn deadline(&self) -> i64 {
+        self.first_claim_at.expect("claiming implies a first claim") + WINDOW
+    }
+}
+
+const WINDOW: i64 = 365 * 24 * 3600;
+
+/// Successful instructions by kind, to show the fuzzer reaches every path.
+static OK: [AtomicU64; 12] = [const { AtomicU64::new(0) }; 12];
+static STEPS: AtomicU64 = AtomicU64::new(0);
+const NAMES: [&str; 12] = [
+    "deposit", "withdraw", "heartbeat", "pause", "claim", "update", "guide", "advance", "stray", "cancel",
+    "sweep", "close",
+];
+
+fn kind(op: &Op) -> usize {
+    match op {
+        Op::Deposit(_) => 0,
+        Op::Withdraw(_) => 1,
+        Op::Heartbeat(_) => 2,
+        Op::Pause(..) => 3,
+        Op::Claim(..) => 4,
+        Op::Update { .. } => 5,
+        Op::SetGuide(_) => 6,
+        Op::Advance(_) => 7,
+        Op::Stray(_) => 8,
+        Op::Cancel => 9,
+        Op::Sweep => 10,
+        Op::CloseSettled => 11,
+    }
+}
+
+#[test]
+fn random_instruction_sequences_keep_invariants() {
+    // PROPTEST_CASES overrides the case count (default 256).
+    let config = ProptestConfig { failure_persistence: None, ..ProptestConfig::default() };
+    let cases = config.cases;
+    let started = std::time::Instant::now();
+    let mut runner = proptest::test_runner::TestRunner::new(config);
+    let strategy = (setup_strategy(), proptest::collection::vec(op_strategy(), 1..60));
+    let result = runner.run(&strategy, |(setup, ops)| {
+        let mut w = World::new(&setup);
+        w.check_liveness()?;
+        for op in &ops {
+            let before = w.svm.get_account(&w.vault_key()).map(|a| (a.lamports, a.data.clone()));
+            w.step(op)?;
+            STEPS.fetch_add(1, Ordering::Relaxed);
+            let after = w.svm.get_account(&w.vault_key()).map(|a| (a.lamports, a.data.clone()));
+            if before != after || matches!(op, Op::Advance(_)) {
+                OK[kind(op)].fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    });
+    let stats: Vec<String> =
+        NAMES.iter().zip(OK.iter()).map(|(n, c)| format!("{n}={}", c.load(Ordering::Relaxed))).collect();
+    eprintln!(
+        "fuzz: {cases} cases, {} steps, {:.1}s; state-changing steps by kind: {}",
+        STEPS.load(Ordering::Relaxed),
+        started.elapsed().as_secs_f64(),
+        stats.join(" ")
+    );
+    if let Err(e) = result {
+        panic!("{e}");
+    }
+}
+
+#[test]
+fn shares_from_always_sums_to_full() {
+    for seed in 0..5_000u64 {
+        for n in 1..=5 {
+            let s = shares_from(seed, n);
+            assert_eq!(s.iter().map(|x| *x as u32).sum::<u32>(), 10_000);
+            assert!(s.iter().all(|x| *x > 0));
+        }
+    }
+}
