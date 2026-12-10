@@ -34,6 +34,13 @@ pub struct Vault {
     pub grace_period_secs: i64,
     pub last_heartbeat: i64,
     pub created_at: i64,
+    // While Active: end of the guardian pause (0 = none).
+    // From the first claim on: the time of that first claim, which is the
+    // moment the vault actually unlocked. Reusing the field keeps the
+    // 371-byte layout of vaults already on devnet; `unlock_at` is unaffected
+    // because the first claim can only happen at or after it.
+    // (Plain comments: Anchor's IDL would copy doc comments onto the
+    // same-named field of the GuardianPaused event.)
     pub paused_until: i64,
     pub pauses_used: u8,
     pub status: VaultStatus,
@@ -63,12 +70,46 @@ impl Vault {
     }
 
     pub fn all_claimed(&self) -> bool {
-        let full: u8 = if self.heirs.len() >= 8 { u8::MAX } else { (1u8 << self.heirs.len()) - 1 };
+        let full = full_bitmap(self.heirs.len());
         self.claimed_bitmap & full == full
     }
 }
 
-pub fn validate_heirs(heirs: &[Heir], owner: &Pubkey) -> Result<()> {
+/// Bitmap with one bit set per heir.
+pub fn full_bitmap(n: usize) -> u8 {
+    if n >= 8 {
+        u8::MAX
+    } else {
+        (1u8 << n) - 1
+    }
+}
+
+/// End of the claim window: after this, unclaimed shares can be swept to the
+/// heirs who claimed. Only meaningful once the vault is Claiming, when
+/// `unlock_at()` is frozen at the first-claim time (see `paused_until`).
+pub fn claim_deadline(vault: &Vault) -> Result<i64> {
+    vault
+        .unlock_at()?
+        .checked_add(CLAIM_WINDOW_SECS)
+        .ok_or_else(|| HeirloomError::Overflow.into())
+}
+
+/// Whether crediting `amount` lamports leaves `info` in a state the runtime
+/// accepts (rent-exempt), so a payout cannot abort the whole transaction.
+pub fn can_receive(info: &AccountInfo, amount: u64, rent: &Rent) -> bool {
+    if info.executable {
+        return false;
+    }
+    if amount == 0 {
+        return true;
+    }
+    match info.lamports().checked_add(amount) {
+        Some(after) => after >= rent.minimum_balance(info.data_len()),
+        None => false,
+    }
+}
+
+pub fn validate_heirs(heirs: &[Heir], owner: &Pubkey, vault: &Pubkey) -> Result<()> {
     require!(
         !heirs.is_empty() && heirs.len() <= MAX_HEIRS as usize,
         HeirloomError::InvalidHeirCount
@@ -77,7 +118,7 @@ pub fn validate_heirs(heirs: &[Heir], owner: &Pubkey) -> Result<()> {
     for (i, h) in heirs.iter().enumerate() {
         require!(h.share_bps > 0, HeirloomError::ZeroShare);
         require!(
-            h.key != Pubkey::default() && h.key != *owner,
+            h.key != Pubkey::default() && h.key != *owner && h.key != *vault,
             HeirloomError::InvalidHeir
         );
         require!(
@@ -147,6 +188,13 @@ pub struct GuideHashSet {
 #[event]
 pub struct GuardianPaused {
     pub vault: Pubkey,
+    // While Active: end of the guardian pause (0 = none).
+    // From the first claim on: the time of that first claim, which is the
+    // moment the vault actually unlocked. Reusing the field keeps the
+    // 371-byte layout of vaults already on devnet; `unlock_at` is unaffected
+    // because the first claim can only happen at or after it.
+    // (Plain comments: Anchor's IDL would copy doc comments onto the
+    // same-named field of the GuardianPaused event.)
     pub paused_until: i64,
     pub pauses_used: u8,
 }
@@ -157,10 +205,26 @@ pub struct Claimed {
     pub heir: Pubkey,
     pub amount: u64,
     pub settled: bool,
+    /// Account that received the share (the heir's wallet unless it named another).
+    pub recipient: Pubkey,
 }
 
 #[event]
 pub struct VaultCancelled {
+    pub vault: Pubkey,
+    pub returned: u64,
+}
+
+#[event]
+pub struct UnclaimedSwept {
+    pub vault: Pubkey,
+    pub amount: u64,
+    /// Heirs (bit i = heirs[i]) whose shares were forfeited at the deadline.
+    pub forfeited_bitmap: u8,
+}
+
+#[event]
+pub struct VaultClosed {
     pub vault: Pubkey,
     pub returned: u64,
 }

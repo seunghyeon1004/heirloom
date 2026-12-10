@@ -3,7 +3,9 @@
 //! The owner locks SOL in a PDA and names heirs with basis-point shares.
 //! Every owner-signed action (or a heartbeat from a delegated key) resets a
 //! timer. When `last_heartbeat + interval + grace` passes (and no guardian
-//! pause is active), each heir can claim their share exactly once.
+//! pause is active), each heir can claim their share exactly once. A year
+//! after the first claim, shares nobody claimed can be swept to the heirs who
+//! did, and a settled vault can be closed to return its rent to the owner.
 
 pub mod constants;
 pub mod error;
@@ -84,5 +86,13 @@ pub mod heirloom {
 
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         instructions::claim::handle_claim(ctx)
+    }
+
+    pub fn sweep_unclaimed<'info>(ctx: Context<'info, SweepUnclaimed<'info>>) -> Result<()> {
+        instructions::sweep_unclaimed::handle_sweep_unclaimed(ctx)
+    }
+
+    pub fn close_settled(ctx: Context<CloseSettled>) -> Result<()> {
+        instructions::close_settled::handle_close_settled(ctx)
     }
 }

@@ -26,7 +26,7 @@ pub fn handle_initialize(
     heartbeat_authority: Option<Pubkey>,
 ) -> Result<()> {
     let owner = ctx.accounts.owner.key();
-    validate_heirs(&heirs, &owner)?;
+    validate_heirs(&heirs, &owner, &ctx.accounts.vault.key())?;
     validate_timing(checkin_interval_secs, grace_period_secs)?;
     let now = Clock::get()?.unix_timestamp;
 

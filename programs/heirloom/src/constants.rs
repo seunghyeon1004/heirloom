@@ -32,3 +32,11 @@ pub const MAX_PAUSE_SECS: i64 = 30 * 24 * 60 * 60;
 /// so a hostile guardian can delay heirs by at most ~90 days, never forever.
 #[constant]
 pub const MAX_PAUSES: u8 = 3;
+
+/// After the first claim, the other heirs have this long to claim. Past it,
+/// anyone may sweep the unclaimed shares to the heirs who did claim, so one
+/// lost heir key cannot freeze the vault forever. Counted from the first
+/// claim (not from the unlock), so a heir who notices late still gets a full
+/// year after the on-chain `Claimed` event.
+#[constant]
+pub const CLAIM_WINDOW_SECS: i64 = 365 * 24 * 60 * 60;

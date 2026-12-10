@@ -40,4 +40,16 @@ pub enum HeirloomError {
     AlreadyClaimed,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("The recipient would be left below its rent-exempt minimum; use a funded recipient")]
+    RecipientNotRentExempt,
+    #[msg("The recipient cannot be the vault itself or an executable account")]
+    InvalidRecipient,
+    #[msg("Unclaimed shares can only be swept after the claim deadline")]
+    ClaimWindowOpen,
+    #[msg("Vault is not in the claiming phase")]
+    NotClaiming,
+    #[msg("Pass exactly the heirs who have claimed, in heir order, as writable accounts")]
+    WrongHeirAccounts,
+    #[msg("Vault is not settled yet")]
+    VaultNotSettled,
 }

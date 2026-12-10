@@ -37,9 +37,10 @@ pub fn handle_update_config(
     heartbeat_authority: Option<Pubkey>,
 ) -> Result<()> {
     let owner = ctx.accounts.owner.key();
+    let vault_key = ctx.accounts.vault.key();
     let vault = &mut ctx.accounts.vault;
     if let Some(h) = heirs {
-        validate_heirs(&h, &owner)?;
+        validate_heirs(&h, &owner, &vault_key)?;
         vault.heirs = h;
     }
     let interval = checkin_interval_secs.unwrap_or(vault.checkin_interval_secs);

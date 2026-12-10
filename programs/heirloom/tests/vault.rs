@@ -90,6 +90,18 @@ impl Env {
             .map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
     }
 
+    /// Send with a separate fee payer (a sponsor), so `signer` may hold zero lamports.
+    fn send_sponsored(&mut self, ix: Instruction, signer: &Keypair, sponsor: &Keypair) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let bh = self.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(&[ix], Some(&sponsor.pubkey()), &bh);
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[sponsor, signer]).unwrap();
+        self.svm
+            .send_transaction(tx)
+            .map(|_| ())
+            .map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+
     fn vault(&self) -> Vault {
         let acc = self.svm.get_account(&vault_pda(&self.owner.pubkey())).unwrap();
         Vault::try_deserialize(&mut acc.data.as_slice()).unwrap()
@@ -161,10 +173,35 @@ impl Env {
     }
 
     fn claim_ix(&self, heir: &Pubkey) -> Instruction {
+        self.claim_to_ix(heir, heir)
+    }
+
+    fn claim_to_ix(&self, heir: &Pubkey, recipient: &Pubkey) -> Instruction {
         Instruction::new_with_bytes(
             pid(),
             &heirloom::instruction::Claim {}.data(),
-            heirloom::accounts::Claim { heir: *heir, vault: vault_pda(&self.owner.pubkey()) }
+            heirloom::accounts::Claim {
+                heir: *heir,
+                recipient: *recipient,
+                vault: vault_pda(&self.owner.pubkey()),
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    /// Permissionless sweep; remaining accounts = claimed heirs in heir order.
+    fn sweep_ix(&self, claimed: &[Pubkey]) -> Instruction {
+        let mut metas =
+            heirloom::accounts::SweepUnclaimed { vault: vault_pda(&self.owner.pubkey()) }.to_account_metas(None);
+        metas.extend(claimed.iter().map(|k| anchor_lang::prelude::AccountMeta::new(*k, false)));
+        Instruction::new_with_bytes(pid(), &heirloom::instruction::SweepUnclaimed {}.data(), metas)
+    }
+
+    fn close_ix(&self, owner: &Pubkey) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::CloseSettled {}.data(),
+            heirloom::accounts::CloseSettled { vault: vault_pda(&self.owner.pubkey()), owner: *owner }
                 .to_account_metas(None),
         )
     }
@@ -638,4 +675,353 @@ fn five_heirs_claim_in_any_order() {
     }
     assert_eq!(paid, pot);
     assert_eq!(env.vault().status, VaultStatus::Settled);
+}
+
+// ---------- bug A: tiny share to a brand-new heir wallet ----------
+
+/// 99.99% / 0.01% split of 1 SOL to a brand-new small heir wallet (zero
+/// lamports) whose fee is paid by someone else. The small heir is owed
+/// 100_000 lamports, below the 890_880 rent-exempt minimum of an empty wallet,
+/// so crediting the heir's own wallet can never succeed.
+fn tiny_share_env() -> (Env, Keypair, Keypair) {
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let big = env.heir_a.insecure_clone();
+    let small = Keypair::new();
+    let heirs = vec![
+        Heir { key: big.pubkey(), share_bps: 9_999 },
+        Heir { key: small.pubkey(), share_bps: 1 },
+    ];
+    let ix = env.init_ix(heirs, INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.deposit_ix(&owner.pubkey(), SOL);
+    env.send(ix, &owner).unwrap();
+    env.advance(INTERVAL + GRACE);
+    (env, big, small)
+}
+
+#[test]
+fn tiny_share_to_brand_new_heir_wallet_can_still_be_claimed() {
+    let (mut env, _big, small) = tiny_share_env();
+    let sponsor = env.stranger.insecure_clone();
+    // Paying the heir's own empty wallet fails with a clear, retryable error
+    // (before the fix this was the runtime's InsufficientFundsForRent, forever).
+    let ix = env.claim_ix(&small.pubkey());
+    expect_err(env.send_sponsored(ix, &small, &sponsor), "RecipientNotRentExempt");
+    assert_eq!(env.vault().status, VaultStatus::Active, "failed claim changed nothing");
+    // The heir names a funded recipient (here the sponsor) and the claim goes through.
+    let before = env.lamports(&sponsor.pubkey());
+    let ix = env.claim_to_ix(&small.pubkey(), &sponsor.pubkey());
+    env.send_sponsored(ix, &small, &sponsor).unwrap();
+    assert_eq!(env.lamports(&sponsor.pubkey()), before + 100_000 - 10_000);
+    assert_eq!(env.lamports(&small.pubkey()), 0);
+    assert_eq!(env.vault().claimed_bitmap, 0b10);
+}
+
+#[test]
+fn tiny_share_as_last_heir_does_not_freeze_the_vault() {
+    let (mut env, big, small) = tiny_share_env();
+    let sponsor = env.stranger.insecure_clone();
+    let ix = env.claim_ix(&big.pubkey());
+    env.send(ix, &big).unwrap();
+    // The last heir sweeps the remainder; it is still below rent for an empty wallet.
+    let ix = env.claim_ix(&small.pubkey());
+    expect_err(env.send_sponsored(ix, &small, &sponsor), "RecipientNotRentExempt");
+    let ix = env.claim_to_ix(&small.pubkey(), &sponsor.pubkey());
+    env.send_sponsored(ix, &small, &sponsor).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+    assert_eq!(env.lamports(&vault_pda(&env.owner.pubkey())), env.rent_min());
+}
+
+#[test]
+fn claim_recipient_rules() {
+    let mut env = Env::funded(SOL);
+    let a = env.heir_a.insecure_clone();
+    let s = env.stranger.insecure_clone();
+    env.advance(INTERVAL + GRACE);
+    let vault = vault_pda(&env.owner.pubkey());
+    // The vault cannot pay itself.
+    let ix = env.claim_to_ix(&a.pubkey(), &vault);
+    expect_err(env.send(ix, &a), "InvalidRecipient");
+    // A program account cannot be credited: the runtime demotes it to read-only,
+    // so the `mut` constraint rejects it (the handler also checks `executable`).
+    let ix = env.claim_to_ix(&a.pubkey(), &system_program::ID);
+    expect_err(env.send(ix, &a), "ConstraintMut");
+    // Naming a recipient does not let a non-heir claim: the heir must sign.
+    let ix = env.claim_to_ix(&s.pubkey(), &s.pubkey());
+    expect_err(env.send(ix, &s), "NotHeir");
+    // A funded recipient of the heir's choosing gets exactly the share.
+    let before = env.lamports(&s.pubkey());
+    let ix = env.claim_to_ix(&a.pubkey(), &s.pubkey());
+    env.send(ix, &a).unwrap();
+    assert_eq!(env.lamports(&s.pubkey()), before + SOL * 6 / 10);
+}
+
+// ---------- bug B: a lost heir key must not freeze the vault ----------
+
+const YEAR: i64 = heirloom::CLAIM_WINDOW_SECS;
+
+#[test]
+fn lost_heir_key_vault_settles_after_claim_deadline() {
+    let mut env = Env::funded(SOL);
+    let a = env.heir_a.insecure_clone(); // heir_b lost their key and never claims
+    let cranker = env.stranger.insecure_clone();
+    env.advance(INTERVAL + GRACE + 500);
+    let first_claim = env.now();
+    let ix = env.claim_ix(&a.pubkey());
+    env.send(ix, &a).unwrap();
+    assert_eq!(env.vault().paused_until, first_claim, "first-claim time recorded");
+
+    // One second before the deadline: the sweep is refused, b's share is safe.
+    env.set_time(first_claim + YEAR - 1);
+    let ix = env.sweep_ix(&[a.pubkey()]);
+    expect_err(env.send(ix, &cranker), "ClaimWindowOpen");
+
+    // At the deadline anyone may crank it; the remainder goes to the heir who claimed.
+    env.set_time(first_claim + YEAR);
+    let a0 = env.lamports(&a.pubkey());
+    let c0 = env.lamports(&cranker.pubkey());
+    let ix = env.sweep_ix(&[a.pubkey()]);
+    env.send(ix, &cranker).unwrap();
+    assert_eq!(env.lamports(&a.pubkey()), a0 + SOL * 4 / 10);
+    assert_eq!(env.lamports(&cranker.pubkey()), c0 - 5_000, "cranker earns nothing");
+    let v = env.vault();
+    assert_eq!(v.status, VaultStatus::Settled);
+    assert_eq!(v.claimed_total, SOL);
+    assert_eq!(env.lamports(&vault_pda(&env.owner.pubkey())), env.rent_min());
+    // The forfeited heir cannot claim any more.
+    let b = env.heir_b.insecure_clone();
+    let ix = env.claim_ix(&b.pubkey());
+    expect_err(env.send(ix, &b), "VaultSettled");
+}
+
+#[test]
+fn slow_heir_can_still_claim_until_someone_sweeps() {
+    let mut env = Env::funded(SOL);
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.advance(INTERVAL + GRACE);
+    let ix = env.claim_ix(&a.pubkey());
+    env.send(ix, &a).unwrap();
+    env.advance(YEAR + 10);
+    // Past the deadline but nobody swept: b's ordinary claim still works and settles.
+    let ix = env.claim_ix(&b.pubkey());
+    env.send(ix, &b).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+}
+
+#[test]
+fn sweep_cannot_be_used_early_or_with_wrong_accounts() {
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let hs: Vec<Keypair> = (0..3).map(|_| Keypair::new()).collect();
+    for h in &hs {
+        env.svm.airdrop(&h.pubkey(), SOL).unwrap();
+    }
+    let heirs: Vec<Heir> = hs
+        .iter()
+        .zip([5_000u16, 3_000, 2_000])
+        .map(|(k, s)| Heir { key: k.pubkey(), share_bps: s })
+        .collect();
+    let ix = env.init_ix(heirs, INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.deposit_ix(&owner.pubkey(), 5 * SOL);
+    env.send(ix, &owner).unwrap();
+    let s = env.stranger.insecure_clone();
+
+    // Active vault: no sweep, even far in the future (owner may still be alive).
+    env.advance(3 * YEAR);
+    let ix = env.sweep_ix(&[]);
+    expect_err(env.send(ix, &s), "NotClaiming");
+
+    // Even when the unlock was long ago, the window counts from the first claim.
+    let first = env.now();
+    let ix = env.claim_ix(&hs[0].pubkey());
+    env.send(ix, &hs[0]).unwrap();
+    let ix = env.sweep_ix(&[hs[0].pubkey()]);
+    expect_err(env.send(ix, &s), "ClaimWindowOpen");
+    let ix = env.claim_ix(&hs[2].pubkey());
+    env.send(ix, &hs[2]).unwrap();
+    env.set_time(first + YEAR);
+
+    // Wrong account lists are rejected: missing heir, wrong order, unclaimed heir,
+    // a stranger slipped in, or a read-only account.
+    for list in [
+        vec![hs[0].pubkey()],
+        vec![hs[2].pubkey(), hs[0].pubkey()],
+        vec![hs[0].pubkey(), hs[1].pubkey(), hs[2].pubkey()],
+        vec![hs[0].pubkey(), s.pubkey()],
+    ] {
+        let ix = env.sweep_ix(&list);
+        expect_err(env.send(ix, &s), "WrongHeirAccounts");
+    }
+    let mut ix = env.sweep_ix(&[hs[0].pubkey(), hs[2].pubkey()]);
+    ix.accounts[2].is_writable = false;
+    expect_err(env.send(ix, &s), "WrongHeirAccounts");
+
+    // Correct list: the 1.5 SOL of heir 1 is split 5:2 between heirs 0 and 2.
+    let (h0, h2) = (env.lamports(&hs[0].pubkey()), env.lamports(&hs[2].pubkey()));
+    let ix = env.sweep_ix(&[hs[0].pubkey(), hs[2].pubkey()]);
+    env.send(ix, &s).unwrap();
+    let left = 5 * SOL * 3 / 10;
+    let to0 = left * 5 / 7;
+    assert_eq!(env.lamports(&hs[0].pubkey()), h0 + to0);
+    assert_eq!(env.lamports(&hs[2].pubkey()), h2 + (left - to0));
+    let v = env.vault();
+    assert_eq!(v.status, VaultStatus::Settled);
+    assert_eq!(v.claimed_bitmap, 0b111);
+    assert_eq!(v.claimed_total, 5 * SOL);
+    // A second sweep does nothing.
+    let ix = env.sweep_ix(&[hs[0].pubkey(), hs[2].pubkey()]);
+    expect_err(env.send(ix, &s), "NotClaiming");
+}
+
+#[test]
+fn sweep_skips_a_claimed_heir_whose_wallet_cannot_take_the_payout() {
+    // The tiny heir claimed through a sponsor and still has an empty wallet;
+    // their sliver of the forfeited share goes to the other claimed heir
+    // instead of blocking settlement.
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let big = env.heir_a.insecure_clone();
+    let small = Keypair::new();
+    let lost = Keypair::new();
+    let sponsor = env.stranger.insecure_clone();
+    let heirs = vec![
+        Heir { key: big.pubkey(), share_bps: 5_000 },
+        Heir { key: small.pubkey(), share_bps: 1 },
+        Heir { key: lost.pubkey(), share_bps: 4_999 },
+    ];
+    let ix = env.init_ix(heirs, INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.deposit_ix(&owner.pubkey(), SOL);
+    env.send(ix, &owner).unwrap();
+    env.advance(INTERVAL + GRACE);
+    let ix = env.claim_ix(&big.pubkey());
+    env.send(ix, &big).unwrap();
+    let ix = env.claim_to_ix(&small.pubkey(), &sponsor.pubkey());
+    env.send_sponsored(ix, &small, &sponsor).unwrap();
+    env.advance(YEAR);
+    let b0 = env.lamports(&big.pubkey());
+    let ix = env.sweep_ix(&[big.pubkey(), small.pubkey()]);
+    env.send(ix, &sponsor).unwrap();
+    let left = SOL - SOL / 2 - SOL / 10_000;
+    assert_eq!(env.lamports(&big.pubkey()), b0 + left);
+    assert_eq!(env.lamports(&small.pubkey()), 0);
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+}
+
+// ---------- close_settled ----------
+
+#[test]
+fn close_settled_returns_rent_to_owner_only_when_settled() {
+    let mut env = Env::funded(SOL);
+    let owner = env.owner.insecure_clone();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    let s = env.stranger.insecure_clone();
+    let vault = vault_pda(&owner.pubkey());
+    // Not while Active, not while Claiming.
+    let ix = env.close_ix(&owner.pubkey());
+    expect_err(env.send(ix, &s), "VaultNotSettled");
+    env.advance(INTERVAL + GRACE);
+    let ix = env.claim_ix(&a.pubkey());
+    env.send(ix, &a).unwrap();
+    let ix = env.close_ix(&owner.pubkey());
+    expect_err(env.send(ix, &s), "VaultNotSettled");
+    let ix = env.claim_ix(&b.pubkey());
+    env.send(ix, &b).unwrap();
+    // Lamports that arrive after settlement are not stuck either.
+    let ix = anchor_lang::solana_program::system_instruction::transfer(&s.pubkey(), &vault, 777);
+    env.send(ix, &s).unwrap();
+    // Rent cannot be redirected to anyone but the owner.
+    let ix = env.close_ix(&s.pubkey());
+    expect_err(env.send(ix, &s), "ConstraintHasOne");
+    let total = env.lamports(&vault);
+    assert_eq!(total, env.rent_min() + 777);
+    let before = env.lamports(&owner.pubkey());
+    let ix = env.close_ix(&owner.pubkey());
+    env.send(ix, &s).unwrap(); // anyone may crank it
+    assert_eq!(env.lamports(&owner.pubkey()), before + total);
+    assert!(env.svm.get_account(&vault).map(|a| a.lamports == 0).unwrap_or(true));
+    // The owner can open a fresh vault afterwards.
+    let ix = env.init_ix(env.heirs(5_000, 5_000), 60, 0);
+    env.send(ix, &owner).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Active);
+}
+
+// ---------- layout compatibility with vaults already on devnet ----------
+
+/// Encode a vault exactly as the deployed (pre-change) program wrote it:
+/// discriminator + Borsh fields in declaration order, zero padded to 371 bytes.
+fn legacy_vault_bytes(owner: &Pubkey, heirs: &[Heir], last_heartbeat: i64, bump: u8) -> Vec<u8> {
+    use anchor_lang::Discriminator;
+    let mut d = Vec::new();
+    d.extend_from_slice(Vault::DISCRIMINATOR);
+    d.extend_from_slice(owner.as_ref()); // owner
+    d.extend_from_slice(owner.as_ref()); // heartbeat_authority
+    d.push(0); // guardian: None
+    d.extend_from_slice(&(heirs.len() as u32).to_le_bytes());
+    for h in heirs {
+        d.extend_from_slice(h.key.as_ref());
+        d.extend_from_slice(&h.share_bps.to_le_bytes());
+    }
+    d.extend_from_slice(&INTERVAL.to_le_bytes()); // checkin_interval_secs
+    d.extend_from_slice(&GRACE.to_le_bytes()); // grace_period_secs
+    d.extend_from_slice(&last_heartbeat.to_le_bytes()); // last_heartbeat
+    d.extend_from_slice(&last_heartbeat.to_le_bytes()); // created_at
+    d.extend_from_slice(&0i64.to_le_bytes()); // paused_until
+    d.push(0); // pauses_used
+    d.push(0); // status: Active
+    d.push(0); // claimed_bitmap
+    d.extend_from_slice(&0u64.to_le_bytes()); // claim_snapshot
+    d.extend_from_slice(&0u64.to_le_bytes()); // claimed_total
+    d.extend_from_slice(&[0u8; 32]); // guide_hash
+    d.push(bump);
+    assert!(d.len() <= 371);
+    d.resize(371, 0);
+    d
+}
+
+#[test]
+fn vaults_written_by_the_deployed_program_still_work() {
+    use anchor_lang::Space;
+    assert_eq!(8 + Vault::INIT_SPACE, 371, "account size must not change");
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let hs: Vec<Keypair> = (0..5).map(|_| Keypair::new()).collect();
+    let heirs: Vec<Heir> = hs.iter().map(|k| Heir { key: k.pubkey(), share_bps: 2_000 }).collect();
+    let (vault, bump) = Pubkey::find_program_address(&[VAULT_SEED, owner.pubkey().as_ref()], &pid());
+    // Five heirs fill the account exactly: the tightest legacy case.
+    let data = legacy_vault_bytes(&owner.pubkey(), &heirs, env.now(), bump);
+    let rent = env.svm.minimum_balance_for_rent_exemption(371);
+    env.svm
+        .set_account(
+            vault,
+            solana_account::Account { lamports: rent + SOL, data, owner: pid(), executable: false, rent_epoch: 0 },
+        )
+        .unwrap();
+    let v = env.vault();
+    assert_eq!(v.heirs, heirs);
+    assert_eq!(v.status, VaultStatus::Active);
+    // Old vault keeps working end to end with the new program: heartbeat, claims,
+    // sweep after the deadline and close.
+    let ix = env.heartbeat_ix(&owner.pubkey());
+    env.send(ix, &owner).unwrap();
+    env.advance(INTERVAL + GRACE);
+    for h in &hs[..4] {
+        let ix = env.claim_to_ix(&h.pubkey(), &env.stranger.pubkey());
+        env.send_sponsored(ix, h, &env.stranger.insecure_clone()).unwrap();
+    }
+    env.advance(YEAR);
+    let ix = env.sweep_ix(&[]);
+    expect_err(env.send(ix, &owner), "WrongHeirAccounts");
+    // The four claimed heirs have empty wallets, but the forfeited 0.2 SOL split
+    // four ways (0.05 SOL each) is above an empty wallet's rent minimum.
+    let claimed: Vec<Pubkey> = hs[..4].iter().map(|k| k.pubkey()).collect();
+    let ix = env.sweep_ix(&claimed);
+    env.send(ix, &owner).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+    let ix = env.close_ix(&owner.pubkey());
+    env.send(ix, &owner).unwrap();
 }
