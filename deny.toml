@@ -1,0 +1,48 @@
+# cargo-deny policy. Run: cargo deny check
+# Every ignored advisory carries the reason it does not affect Heirloom.
+# Review this list whenever Cargo.lock changes; drop entries once upstream moves.
+
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = [
+    # curve25519-dalek 4.1.3: AVX-512 backend scalar multiplication bug. The
+    # crate is only pulled in for host builds of solana-address (cfg not
+    # target_os = "solana"), i.e. tests and the IDL build, never the on-chain
+    # program. The fix is in 5.x, which the Solana 3.x crates do not accept yet.
+    { id = "RUSTSEC-2026-0620", reason = "host-only via solana-address; not in the SBF program; fix needs curve25519-dalek 5.x upstream" },
+    # Unmaintained (not vulnerable) crates deep in the Solana / LiteSVM tree.
+    { id = "RUSTSEC-2021-0139", reason = "ansi_term unmaintained; dev-only (LiteSVM tree); no known vulnerability" },
+    { id = "RUSTSEC-2025-0141", reason = "bincode 1.x unmaintained; required by Solana SDK crates; no known vulnerability" },
+    { id = "RUSTSEC-2024-0388", reason = "derivative unmaintained; Solana SDK tree; proc-macro only" },
+    { id = "RUSTSEC-2025-0161", reason = "libsecp256k1 unmaintained; dev-only via LiteSVM precompiles; program never verifies secp256k1" },
+    { id = "RUSTSEC-2024-0436", reason = "paste unmaintained; proc-macro in Solana SDK tree; no runtime code" },
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
