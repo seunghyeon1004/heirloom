@@ -1025,3 +1025,302 @@ fn vaults_written_by_the_deployed_program_still_work() {
     let ix = env.close_ix(&owner.pubkey());
     env.send(ix, &owner).unwrap();
 }
+
+// ---------- account-constraint negative tests (every instruction) ----------
+
+impl Env {
+    /// Send `ix` paid by `payer`, signed by `signers`; returns compute units used.
+    fn send_by(&mut self, ix: Instruction, payer: &Keypair, signers: &[&Keypair]) -> Result<u64, String> {
+        self.svm.expire_blockhash();
+        let bh = self.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(&[ix], Some(&payer.pubkey()), &bh);
+        let mut all = vec![payer];
+        all.extend(signers.iter().copied().filter(|k| k.pubkey() != payer.pubkey()));
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &all).map_err(|e| e.to_string())?;
+        self.svm
+            .send_transaction(tx)
+            .map(|m| m.compute_units_consumed)
+            .map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+
+    fn guide_ix(&self, signer: &Pubkey) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::SetGuideHash { guide_hash: [1; 32] }.data(),
+            self.owner_metas(signer, vault_pda(&self.owner.pubkey())),
+        )
+    }
+
+    /// Run `f` on a copy of the chain and throw the copy away.
+    fn on_fork<R>(&mut self, f: impl FnOnce(&mut Env) -> R) -> R {
+        let saved = self.svm.clone();
+        let r = f(self);
+        self.svm = saved;
+        r
+    }
+}
+
+/// Every instruction that takes the vault, with the key that must sign it
+/// (None for the permissionless ones). Built against `env`'s owner vault.
+fn every_vault_ix(env: &Env) -> Vec<(&'static str, Instruction, Option<Keypair>)> {
+    let o = env.owner.pubkey();
+    let a = env.heir_a.pubkey();
+    vec![
+        ("deposit", env.deposit_ix(&o, 1), Some(env.owner.insecure_clone())),
+        ("withdraw", env.withdraw_ix(&o, 1), Some(env.owner.insecure_clone())),
+        ("heartbeat", env.heartbeat_ix(&o), Some(env.owner.insecure_clone())),
+        ("update_config", env.update_ix(&o, None, Some(600)), Some(env.owner.insecure_clone())),
+        ("set_guide_hash", env.guide_ix(&o), Some(env.owner.insecure_clone())),
+        ("cancel", env.cancel_ix(&o), Some(env.owner.insecure_clone())),
+        ("guardian_pause", env.pause_ix(&env.guardian.pubkey(), 60), Some(env.guardian.insecure_clone())),
+        ("claim", env.claim_ix(&a), Some(env.heir_a.insecure_clone())),
+        ("sweep_unclaimed", env.sweep_ix(&[]), None),
+        ("close_settled", env.close_ix(&o), None),
+    ]
+}
+
+fn vault_index(ix: &Instruction, vault: &Pubkey) -> usize {
+    ix.accounts.iter().position(|m| m.pubkey == *vault).unwrap()
+}
+
+#[test]
+fn every_instruction_rejects_a_vault_owned_by_another_program() {
+    let mut env = Env::funded(SOL);
+    let vault = vault_pda(&env.owner.pubkey());
+    let payer = env.stranger.insecure_clone();
+    for (name, ix, signer) in every_vault_ix(&env) {
+        let r = env.on_fork(|e| {
+            // Same address, same bytes, but owned by the system program.
+            let mut acc = e.svm.get_account(&vault).unwrap();
+            acc.owner = system_program::ID;
+            e.svm.set_account(vault, acc).unwrap();
+            let signers: Vec<&Keypair> = signer.iter().collect();
+            e.send_by(ix, &payer, &signers)
+        });
+        assert!(r.as_ref().is_err_and(|e| e.contains("AccountOwnedByWrongProgram")), "{name}: {r:?}");
+    }
+}
+
+#[test]
+fn every_instruction_rejects_a_vault_at_a_non_pda_address() {
+    // A program-owned copy of a real vault, at an address the seeds do not produce.
+    let mut env = Env::funded(SOL);
+    let vault = vault_pda(&env.owner.pubkey());
+    let fake = Pubkey::new_unique();
+    let acc = env.svm.get_account(&vault).unwrap();
+    env.svm.set_account(fake, acc).unwrap();
+    let payer = env.stranger.insecure_clone();
+    for (name, mut ix, signer) in every_vault_ix(&env) {
+        let i = vault_index(&ix, &vault);
+        ix.accounts[i].pubkey = fake;
+        let signers: Vec<&Keypair> = signer.iter().collect();
+        let r = env.send_by(ix, &payer, &signers).map(|_| ());
+        assert!(r.as_ref().is_err_and(|e| e.contains("ConstraintSeeds")), "{name}: {r:?}");
+    }
+}
+
+#[test]
+fn every_instruction_rejects_a_vault_with_a_wrong_discriminator() {
+    let mut env = Env::funded(SOL);
+    let vault = vault_pda(&env.owner.pubkey());
+    let payer = env.stranger.insecure_clone();
+    for (name, ix, signer) in every_vault_ix(&env) {
+        let r = env.on_fork(|e| {
+            let mut acc = e.svm.get_account(&vault).unwrap();
+            acc.data[0] ^= 0xff;
+            e.svm.set_account(vault, acc).unwrap();
+            let signers: Vec<&Keypair> = signer.iter().collect();
+            e.send_by(ix, &payer, &signers)
+        });
+        assert!(r.as_ref().is_err_and(|e| e.contains("AccountDiscriminatorMismatch")), "{name}: {r:?}");
+    }
+}
+
+#[test]
+fn every_instruction_rejects_a_read_only_vault() {
+    let mut env = Env::funded(SOL);
+    let vault = vault_pda(&env.owner.pubkey());
+    let payer = env.stranger.insecure_clone();
+    for (name, mut ix, signer) in every_vault_ix(&env) {
+        let i = vault_index(&ix, &vault);
+        ix.accounts[i].is_writable = false;
+        let signers: Vec<&Keypair> = signer.iter().collect();
+        let r = env.send_by(ix, &payer, &signers).map(|_| ());
+        assert!(r.as_ref().is_err_and(|e| e.contains("ConstraintMut")), "{name}: {r:?}");
+    }
+}
+
+#[test]
+fn every_signed_instruction_rejects_a_missing_signature() {
+    // The authority's key is in the account list but did not sign; a stranger pays.
+    let mut env = Env::funded(SOL);
+    let payer = env.stranger.insecure_clone();
+    let mut list = every_vault_ix(&env);
+    list.push(("initialize", env.init_ix(env.heirs(5_000, 5_000), 60, 0), Some(env.owner.insecure_clone())));
+    for (name, mut ix, signer) in list {
+        let Some(signer) = signer else { continue };
+        for m in ix.accounts.iter_mut().filter(|m| m.pubkey == signer.pubkey()) {
+            m.is_signer = false;
+        }
+        let r = env.send_by(ix, &payer, &[]).map(|_| ());
+        assert!(r.as_ref().is_err_and(|e| e.contains("AccountNotSigner")), "{name}: {r:?}");
+    }
+}
+
+#[test]
+fn every_signed_instruction_rejects_the_wrong_signer() {
+    // A stranger signs in the authority's slot (vault account unchanged).
+    let mut env = Env::funded(SOL);
+    env.advance(INTERVAL + GRACE);
+    let s = env.stranger.insecure_clone();
+    let expected = [
+        ("deposit", "ConstraintSeeds"),
+        ("withdraw", "ConstraintSeeds"),
+        ("heartbeat", "NotHeartbeatAuthority"),
+        ("update_config", "ConstraintSeeds"),
+        ("set_guide_hash", "ConstraintSeeds"),
+        ("cancel", "ConstraintSeeds"),
+        ("guardian_pause", "NotGuardian"),
+        ("claim", "NotHeir"),
+    ];
+    let mut checked = 0;
+    for (name, mut ix, signer) in every_vault_ix(&env) {
+        let Some(signer) = signer else { continue };
+        for m in ix.accounts.iter_mut().filter(|m| m.pubkey == signer.pubkey()) {
+            m.pubkey = s.pubkey();
+        }
+        if name == "claim" {
+            ix.accounts[1].pubkey = s.pubkey(); // recipient: the stranger too
+        }
+        let want = expected.iter().find(|(n, _)| *n == name).unwrap().1;
+        let r = env.send_by(ix, &s, &[]).map(|_| ());
+        assert!(r.as_ref().is_err_and(|e| e.contains(want)), "{name}: {r:?}");
+        checked += 1;
+    }
+    assert_eq!(checked, expected.len());
+}
+
+#[test]
+fn system_program_slot_rejects_another_program() {
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let fake_program = Pubkey::new_unique();
+    let mut ix = env.init_ix(env.heirs(5_000, 5_000), 60, 0);
+    ix.accounts[2].pubkey = fake_program;
+    expect_err(env.send(ix, &owner), "InvalidProgramId");
+    let ix = env.init_ix(env.heirs(5_000, 5_000), 60, 0);
+    env.send(ix, &owner).unwrap();
+    let mut ix = env.deposit_ix(&owner.pubkey(), 1);
+    ix.accounts[2].pubkey = fake_program;
+    expect_err(env.send(ix, &owner), "InvalidProgramId");
+}
+
+#[test]
+fn unknown_instruction_and_short_data_are_rejected() {
+    let mut env = Env::funded(SOL);
+    let owner = env.owner.insecure_clone();
+    let mut ix = env.heartbeat_ix(&owner.pubkey());
+    ix.data = vec![0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0];
+    expect_err(env.send(ix, &owner), "InstructionFallbackNotFound");
+    let mut ix = env.withdraw_ix(&owner.pubkey(), 1);
+    ix.data.truncate(10); // discriminator + 2 of 8 amount bytes
+    expect_err(env.send(ix, &owner), "InstructionDidNotDeserialize");
+}
+
+// ---------- compute units ----------
+
+#[test]
+fn compute_units_per_instruction_stay_within_budget() {
+    // Worst case shapes: five heirs, four claims, a sweep over four claimed heirs.
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let relay = env.relay.insecure_clone();
+    let g = env.guardian.insecure_clone();
+    let payer = env.stranger.insecure_clone();
+    let hs: Vec<Keypair> = (0..5).map(|_| Keypair::new()).collect();
+    let heirs: Vec<Heir> = hs.iter().map(|k| Heir { key: k.pubkey(), share_bps: 2_000 }).collect();
+    let mut cu: Vec<(&str, u64)> = vec![];
+    let mut run = |env: &mut Env, name: &'static str, ix: Instruction, signers: &[&Keypair]| {
+        let used = env.send_by(ix, &payer, signers).unwrap_or_else(|e| panic!("{name}: {e}"));
+        cu.push((name, used));
+    };
+    let ix = env.init_ix(heirs.clone(), INTERVAL, GRACE);
+    run(&mut env, "initialize (5 heirs)", ix, &[&owner]);
+    let ix = env.deposit_ix(&owner.pubkey(), 2 * SOL);
+    run(&mut env, "deposit", ix, &[&owner]);
+    let ix = env.heartbeat_ix(&relay.pubkey());
+    run(&mut env, "heartbeat (relay)", ix, &[&relay]);
+    let ix = env.withdraw_ix(&owner.pubkey(), SOL / 2);
+    run(&mut env, "withdraw", ix, &[&owner]);
+    let ix = Instruction::new_with_bytes(
+        pid(),
+        &heirloom::instruction::UpdateConfig {
+            heirs: Some(heirs.clone()),
+            checkin_interval_secs: Some(INTERVAL),
+            grace_period_secs: Some(GRACE),
+            guardian: Some(Some(g.pubkey())),
+            heartbeat_authority: Some(relay.pubkey()),
+        }
+        .data(),
+        env.owner_metas(&owner.pubkey(), vault_pda(&owner.pubkey())),
+    );
+    run(&mut env, "update_config (all fields)", ix, &[&owner]);
+    let ix = env.guide_ix(&owner.pubkey());
+    run(&mut env, "set_guide_hash", ix, &[&owner]);
+    let ix = env.pause_ix(&g.pubkey(), 60);
+    run(&mut env, "guardian_pause", ix, &[&g]);
+    env.advance(INTERVAL + GRACE + 60);
+    for (n, h) in hs[..4].iter().enumerate() {
+        let ix = env.claim_ix(&h.pubkey());
+        let ix = Instruction { accounts: { let mut a = ix.accounts; a[1].pubkey = payer.pubkey(); a }, ..ix };
+        run(&mut env, if n == 0 { "claim (first)" } else { "claim" }, ix, &[h]);
+    }
+    env.advance(YEAR);
+    let claimed: Vec<Pubkey> = hs[..4].iter().map(|k| k.pubkey()).collect();
+    for k in &claimed {
+        env.svm.airdrop(k, SOL).unwrap();
+    }
+    let ix = env.sweep_ix(&claimed);
+    run(&mut env, "sweep_unclaimed (4 heirs)", ix, &[]);
+    let ix = env.close_ix(&owner.pubkey());
+    run(&mut env, "close_settled", ix, &[]);
+
+    // A last claim (settling) on a second vault, and cancel.
+    let mut env2 = Env::funded(SOL);
+    let (a, b, o2) = (env2.heir_a.insecure_clone(), env2.heir_b.insecure_clone(), env2.owner.insecure_clone());
+    let ix = env2.cancel_ix(&o2.pubkey());
+    let used = env2.on_fork(|e| e.send_by(ix, &o2, &[]).unwrap());
+    cu.push(("cancel", used));
+    env2.advance(INTERVAL + GRACE);
+    let ix = env2.claim_ix(&a.pubkey());
+    env2.send(ix, &a).unwrap();
+    let ix = env2.claim_ix(&b.pubkey());
+    cu.push(("claim (last, settles)", env2.send_by(ix, &b, &[]).unwrap()));
+
+    let mut max = 0;
+    for (name, used) in &cu {
+        eprintln!("CU {name:<28} {used:>6}");
+        max = max.max(*used);
+    }
+    // Default budget is 200_000 per instruction. Measured max is about 10_300
+    // (sweep over four heirs); 15_000 catches regressions early.
+    assert!(max < 15_000, "an instruction used {max} CU");
+}
+
+#[test]
+fn vault_pda_cannot_be_an_heir() {
+    // A PDA cannot sign, so that share could never be claimed (finding L-2).
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let vault = vault_pda(&owner.pubkey());
+    let heirs = vec![
+        Heir { key: env.heir_a.pubkey(), share_bps: 5_000 },
+        Heir { key: vault, share_bps: 5_000 },
+    ];
+    let ix = env.init_ix(heirs.clone(), INTERVAL, GRACE);
+    expect_err(env.send(ix, &owner), "InvalidHeir");
+    let ix = env.init_ix(env.heirs(5_000, 5_000), INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.update_ix(&owner.pubkey(), Some(heirs), None);
+    expect_err(env.send(ix, &owner), "InvalidHeir");
+}
