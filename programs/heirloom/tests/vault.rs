@@ -876,11 +876,9 @@ fn sweep_cannot_be_used_early_or_with_wrong_accounts() {
     expect_err(env.send(ix, &s), "NotClaiming");
 }
 
-#[test]
-fn sweep_skips_a_claimed_heir_whose_wallet_cannot_take_the_payout() {
-    // The tiny heir claimed through a sponsor and still has an empty wallet;
-    // their sliver of the forfeited share goes to the other claimed heir
-    // instead of blocking settlement.
+/// Three heirs: `big` claims, `small` (1 bps) claims through a sponsor and
+/// keeps an empty wallet, `lost` never claims. Returns the env at the deadline.
+fn sweep_dust_env() -> (Env, Keypair, Keypair, Keypair) {
     let mut env = Env::new();
     let owner = env.owner.insecure_clone();
     let big = env.heir_a.insecure_clone();
@@ -902,13 +900,76 @@ fn sweep_skips_a_claimed_heir_whose_wallet_cannot_take_the_payout() {
     let ix = env.claim_to_ix(&small.pubkey(), &sponsor.pubkey());
     env.send_sponsored(ix, &small, &sponsor).unwrap();
     env.advance(YEAR);
+    (env, big, small, sponsor)
+}
+
+#[test]
+fn sweep_payouts_do_not_depend_on_a_co_heirs_wallet_balance() {
+    // Audit Low-1: a co-heir must not gain by sweeping while another claimed
+    // heir's wallet happens to be empty. Each claimed heir's amount is fixed
+    // pro rata over all claimed heirs; an undeliverable sliver stays in the
+    // vault (it goes to the owner with the rent at close_settled).
+    let (mut env, big, small, sponsor) = sweep_dust_env();
+    let left = SOL - SOL / 2 - SOL / 10_000; // the lost heir's 49.99%
+    let to_big = (left as u128 * 5_000 / 5_001) as u64;
+    let to_small = left - to_big; // about 99_960 lamports, below an empty wallet's rent
+
+    // Timing 1: small's wallet is funded when the sweep runs.
+    let funded = env.on_fork(|e| {
+        e.svm.airdrop(&small.pubkey(), SOL).unwrap();
+        let (b0, s0) = (e.lamports(&big.pubkey()), e.lamports(&small.pubkey()));
+        let ix = e.sweep_ix(&[big.pubkey(), small.pubkey()]);
+        e.send(ix, &sponsor).unwrap();
+        (e.lamports(&big.pubkey()) - b0, e.lamports(&small.pubkey()) - s0)
+    });
+    assert_eq!(funded, (to_big, to_small));
+
+    // Timing 2: small's wallet is empty. Big still gets exactly the same.
     let b0 = env.lamports(&big.pubkey());
     let ix = env.sweep_ix(&[big.pubkey(), small.pubkey()]);
     env.send(ix, &sponsor).unwrap();
-    let left = SOL - SOL / 2 - SOL / 10_000;
-    assert_eq!(env.lamports(&big.pubkey()), b0 + left);
+    assert_eq!(env.lamports(&big.pubkey()) - b0, to_big, "co-heir gained by timing");
     assert_eq!(env.lamports(&small.pubkey()), 0);
+    let vault = vault_pda(&env.owner.pubkey());
+    assert_eq!(env.lamports(&vault), env.rent_min() + to_small);
+    let v = env.vault();
+    assert_eq!(v.status, VaultStatus::Settled);
+    assert_eq!(v.claimed_total, SOL - to_small, "claimed_total counts only what was paid");
+
+    // The undelivered sliver leaves with the rent, to the owner.
+    let owner = env.owner.pubkey();
+    let o0 = env.lamports(&owner);
+    let rent = env.rent_min();
+    let ix = env.close_ix(&owner);
+    env.send(ix, &sponsor).unwrap();
+    assert_eq!(env.lamports(&owner), o0 + rent + to_small);
+}
+
+#[test]
+fn sweep_never_fails_when_no_claimed_heir_can_receive() {
+    // 0.001 SOL pot, 50/50. Heir A claims 500_000 lamports through a sponsor
+    // and keeps an empty wallet; B is lost. A's 500_000 sweep portion is below
+    // an empty wallet's rent. Before the fix the sweep failed and the vault
+    // stayed in Claiming; now it settles and the sliver waits for close.
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let a = Keypair::new();
+    let lost = Keypair::new();
+    let sponsor = env.stranger.insecure_clone();
+    let heirs = vec![Heir { key: a.pubkey(), share_bps: 5_000 }, Heir { key: lost.pubkey(), share_bps: 5_000 }];
+    let ix = env.init_ix(heirs, INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.deposit_ix(&owner.pubkey(), 1_000_000);
+    env.send(ix, &owner).unwrap();
+    env.advance(INTERVAL + GRACE);
+    let ix = env.claim_to_ix(&a.pubkey(), &sponsor.pubkey());
+    env.send_sponsored(ix, &a, &sponsor).unwrap();
+    env.advance(YEAR);
+    let ix = env.sweep_ix(&[a.pubkey()]);
+    env.send(ix, &sponsor).unwrap();
     assert_eq!(env.vault().status, VaultStatus::Settled);
+    assert_eq!(env.lamports(&a.pubkey()), 0);
+    assert_eq!(env.lamports(&vault_pda(&owner.pubkey())), env.rent_min() + 500_000);
 }
 
 // ---------- close_settled ----------
@@ -1317,6 +1378,22 @@ fn vault_pda_cannot_be_an_heir() {
         Heir { key: env.heir_a.pubkey(), share_bps: 5_000 },
         Heir { key: vault, share_bps: 5_000 },
     ];
+    let ix = env.init_ix(heirs.clone(), INTERVAL, GRACE);
+    expect_err(env.send(ix, &owner), "InvalidHeir");
+    let ix = env.init_ix(env.heirs(5_000, 5_000), INTERVAL, GRACE);
+    env.send(ix, &owner).unwrap();
+    let ix = env.update_ix(&owner.pubkey(), Some(heirs), None);
+    expect_err(env.send(ix, &owner), "InvalidHeir");
+}
+
+#[test]
+fn heir_keys_that_can_never_sign_are_rejected() {
+    // Audit Info-5: an off-curve key (any PDA) has no private key, so that
+    // heir could never claim. Rejected up front in initialize and update_config.
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let pda = Pubkey::find_program_address(&[b"not-a-wallet"], &system_program::ID).0;
+    let heirs = vec![Heir { key: env.heir_a.pubkey(), share_bps: 5_000 }, Heir { key: pda, share_bps: 5_000 }];
     let ix = env.init_ix(heirs.clone(), INTERVAL, GRACE);
     expect_err(env.send(ix, &owner), "InvalidHeir");
     let ix = env.init_ix(env.heirs(5_000, 5_000), INTERVAL, GRACE);
