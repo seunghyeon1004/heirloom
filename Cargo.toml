@@ -16,3 +16,7 @@ codegen-units = 1
 opt-level = 3
 incremental = false
 codegen-units = 1
+
+[workspace.metadata.cli]
+# Solana version for `solana-verify build` (picks the deterministic Docker image).
+solana = "4.1.2"
