@@ -121,6 +121,12 @@ pub fn validate_heirs(heirs: &[Heir], owner: &Pubkey, vault: &Pubkey) -> Result<
             h.key != Pubkey::default() && h.key != *owner && h.key != *vault,
             HeirloomError::InvalidHeir
         );
+        // A key off the ed25519 curve (any PDA) has no private key and could
+        // never sign a claim.
+        require!(
+            h.key.is_on_curve(),
+            HeirloomError::InvalidHeir
+        );
         require!(
             !heirs[..i].iter().any(|o| o.key == h.key),
             HeirloomError::DuplicateHeir
@@ -218,7 +224,10 @@ pub struct VaultCancelled {
 #[event]
 pub struct UnclaimedSwept {
     pub vault: Pubkey,
+    /// Lamports paid out to claimed heirs.
     pub amount: u64,
+    /// Lamports left in the vault because a payee's wallet could not take them.
+    pub undelivered: u64,
     /// Heirs (bit i = heirs[i]) whose shares were forfeited at the deadline.
     pub forfeited_bitmap: u8,
 }

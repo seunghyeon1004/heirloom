@@ -12,22 +12,30 @@ export const UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR: ReadonlyUint8Array = new Uint8
 
 export function getUnclaimedSweptEventDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR); }
 
-export type UnclaimedSweptEvent = { vault: Address; amount: bigint; 
+export type UnclaimedSweptEvent = { vault: Address; 
+/** Lamports paid out to claimed heirs. */
+amount: bigint; 
+/** Lamports left in the vault because a payee's wallet could not take them. */
+undelivered: bigint; 
 /** Heirs (bit i = heirs[i]) whose shares were forfeited at the deadline. */
 forfeitedBitmap: number;  };
 
-export type UnclaimedSweptEventArgs = { vault: Address | HasAddress; amount: number | bigint; 
+export type UnclaimedSweptEventArgs = { vault: Address | HasAddress; 
+/** Lamports paid out to claimed heirs. */
+amount: number | bigint; 
+/** Lamports left in the vault because a payee's wallet could not take them. */
+undelivered: number | bigint; 
 /** Heirs (bit i = heirs[i]) whose shares were forfeited at the deadline. */
 forfeitedBitmap: number;  };
 
 /** Gets the encoder for {@link UnclaimedSweptEventArgs} event data. */
 export function getUnclaimedSweptEventEncoder(): FixedSizeEncoder<UnclaimedSweptEventArgs> {
-    return getHiddenPrefixEncoder(getStructEncoder([['vault', getAddressEncoder()], ['amount', getU64Encoder()], ['forfeitedBitmap', getU8Encoder()]]), [getConstantEncoder(UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixEncoder(getStructEncoder([['vault', getAddressEncoder()], ['amount', getU64Encoder()], ['undelivered', getU64Encoder()], ['forfeitedBitmap', getU8Encoder()]]), [getConstantEncoder(UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the decoder for {@link UnclaimedSweptEvent} event data. */
 export function getUnclaimedSweptEventDecoder(): FixedSizeDecoder<UnclaimedSweptEvent> {
-    return getHiddenPrefixDecoder(getStructDecoder([['vault', getAddressDecoder()], ['amount', getU64Decoder()], ['forfeitedBitmap', getU8Decoder()]]), [getConstantDecoder(UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR)]);
+    return getHiddenPrefixDecoder(getStructDecoder([['vault', getAddressDecoder()], ['amount', getU64Decoder()], ['undelivered', getU64Decoder()], ['forfeitedBitmap', getU8Decoder()]]), [getConstantDecoder(UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR)]);
 }
 
 /** Gets the codec for {@link UnclaimedSweptEvent} event data. */

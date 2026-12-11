@@ -588,25 +588,41 @@ impl World {
             prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault);
             return Ok(());
         }
-        if let Err(e) = &r {
-            // Allowed only when no claimed heir's wallet can take its portion.
-            prop_assert!(e.contains("RecipientNotRentExempt"), "{}", e);
-            return Ok(());
-        }
+        // A due sweep never fails.
+        prop_assert!(r.is_ok(), "due sweep failed: {:?}", r);
         let v = self.vault().unwrap();
         prop_assert_eq!(v.status, VaultStatus::Settled);
-        prop_assert_eq!(self.lamports(&self.vault_key()), self.rent_min());
-        let mut got = 0;
+        // Model: amounts are pro rata over ALL claimed heirs (last one gets the
+        // remainder) and never depend on wallet balances. A portion an empty
+        // wallet cannot take stays in the vault.
+        let available = pre_vault - self.rent_min();
+        let claimed: Vec<usize> = (0..p.heirs.len()).filter(|i| p.claimed_bitmap & (1 << i) != 0).collect();
+        let weight: u128 = claimed.iter().map(|&i| p.heirs[i].share_bps as u128).sum();
+        let rent0 = self.svm.minimum_balance_for_rent_exemption(0);
+        let mut given = 0u64;
+        let mut undelivered = 0u64;
         for (i, h) in self.heirs.iter().enumerate() {
             let d = self.lamports(&h.pubkey()) - before[i];
-            // Heirs who never claimed get nothing from the sweep.
-            if p.claimed_bitmap & (1 << i) == 0 {
+            let Some(pos) = claimed.iter().position(|&c| c == i) else {
+                prop_assert_eq!(d, 0, "sweep paid an heir who never claimed");
+                continue;
+            };
+            let owed = if pos + 1 == claimed.len() {
+                available - given
+            } else {
+                (available as u128 * p.heirs[i].share_bps as u128 / weight) as u64
+            };
+            given += owed;
+            let deliverable = owed > 0 && before[i] + owed >= rent0;
+            if deliverable {
+                prop_assert_eq!(d, owed, "sweep payout depends on something besides shares");
+            } else {
                 prop_assert_eq!(d, 0);
+                undelivered += owed;
             }
             self.paid[i] += d;
-            got += d;
         }
-        prop_assert_eq!(got, pre_vault - self.rent_min());
+        prop_assert_eq!(self.lamports(&self.vault_key()), self.rent_min() + undelivered);
         Ok(())
     }
 
@@ -651,16 +667,13 @@ impl World {
         }
         if v.status == VaultStatus::Settled {
             // Total paid = snapshot + every stray lamport that arrived before settlement.
-            prop_assert_eq!(paid, v.claim_snapshot + self.stray_before_settlement());
+            // Everything that ever entered after the snapshot is either paid to
+            // heirs or still above rent (undelivered sweep slivers and later
+            // strays, both returned to the owner by close_settled).
+            let above_rent = self.lamports(&self.vault_key()) - self.rent_min();
+            prop_assert_eq!(paid + above_rent, v.claim_snapshot + self.stray_after_snapshot);
         }
         Ok(())
-    }
-
-    /// Strays that arrived between the snapshot and settlement. Anything above
-    /// rent in a settled vault arrived after settlement (close_settled returns it).
-    fn stray_before_settlement(&self) -> u64 {
-        let late = self.lamports(&self.vault_key()) - self.rent_min();
-        self.stray_after_snapshot - late
     }
 
     /// Liveness, checked on a copy of the chain: (1) if every heir shows up,
@@ -709,17 +722,11 @@ impl World {
         let v2 = sim.vault().unwrap();
         if v2.status == VaultStatus::Claiming {
             sim.set_time(sim.deadline().max(sim.now()));
-            // Make sure at least one claimed heir can receive (anyone may top up a wallet).
-            for (i, h) in v2.heirs.iter().enumerate() {
-                if v2.claimed_bitmap & (1 << i) != 0 {
-                    sim.svm.airdrop(&h.key, SOL).unwrap();
-                }
-            }
             let ix = sim.sweep_ix(&v2);
             let r = sim.send(ix, &[]);
             prop_assert!(r.is_ok(), "vault can never settle after the deadline: {:?}\nsteps: {:?}", r, self.steps);
             prop_assert_eq!(sim.vault().unwrap().status, VaultStatus::Settled);
-            prop_assert_eq!(sim.lamports(&sim.vault_key()), sim.rent_min());
+            prop_assert!(sim.lamports(&sim.vault_key()) >= sim.rent_min());
         }
         Ok(())
     }

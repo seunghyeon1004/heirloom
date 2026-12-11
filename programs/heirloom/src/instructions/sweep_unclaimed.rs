@@ -5,6 +5,7 @@ use crate::{constants::*, error::HeirloomError, state::*};
 /// Permissionless crank. After the claim deadline, splits everything left in
 /// the vault among the heirs who already claimed, pro rata to their shares,
 /// and settles the vault. Heirs who never claimed forfeit their shares.
+/// A portion that cannot be delivered stays in the vault for `close_settled`.
 ///
 /// Remaining accounts: exactly the heirs whose claimed bit is set, in heir
 /// order, writable. Payouts go to those heir keys only, never to the caller.
@@ -40,53 +41,50 @@ pub fn handle_sweep_unclaimed<'info>(ctx: Context<'info, SweepUnclaimed<'info>>)
         HeirloomError::WrongHeirAccounts
     );
 
-    // Split pro rata among claimed heirs whose wallet can take the payout.
-    // Dropping a heir only raises the others' payouts, so this settles in at
-    // most `claimed.len()` rounds. A dropped heir's portion goes to the rest.
-    let mut set: Vec<usize> = (0..claimed.len()).collect();
-    let payouts = loop {
-        let weight: u128 = set.iter().map(|&j| vault.heirs[claimed[j]].share_bps as u128).sum();
-        let mut out = Vec::with_capacity(set.len());
-        let mut given: u64 = 0;
-        for (n, &j) in set.iter().enumerate() {
-            let amount = if n + 1 == set.len() {
-                available - given
-            } else {
-                let a = (available as u128)
-                    .checked_mul(vault.heirs[claimed[j]].share_bps as u128)
-                    .ok_or(HeirloomError::Overflow)?
-                    / weight;
-                u64::try_from(a).map_err(|_| HeirloomError::Overflow)?
-            };
-            given = given.checked_add(amount).ok_or(HeirloomError::Overflow)?;
-            out.push((j, amount));
+    // Split pro rata over ALL claimed heirs; the last one gets the rounding
+    // remainder. Amounts never depend on anyone's wallet balance, so a co-heir
+    // gains nothing by choosing when to sweep. A portion the payee's wallet
+    // cannot take (empty wallet, amount below its rent minimum) is not paid
+    // and stays in the vault; `close_settled` returns it to the owner with the
+    // rent. The sweep itself never fails for rent reasons.
+    let weight: u128 = claimed.iter().map(|&i| vault.heirs[i].share_bps as u128).sum();
+    let mut payouts: Vec<(usize, u64)> = Vec::with_capacity(claimed.len());
+    let mut given: u64 = 0;
+    let mut paid: u64 = 0;
+    for (j, &i) in claimed.iter().enumerate() {
+        let amount = if j + 1 == claimed.len() {
+            available - given
+        } else {
+            let a = (available as u128)
+                .checked_mul(vault.heirs[i].share_bps as u128)
+                .ok_or(HeirloomError::Overflow)?
+                / weight;
+            u64::try_from(a).map_err(|_| HeirloomError::Overflow)?
+        };
+        given = given.checked_add(amount).ok_or(HeirloomError::Overflow)?;
+        if amount > 0 && can_receive(&accounts[j], amount, &rent) {
+            paid = paid.checked_add(amount).ok_or(HeirloomError::Overflow)?;
+            payouts.push((j, amount));
         }
-        let keep: Vec<usize> = out
-            .iter()
-            .filter(|(j, a)| can_receive(&accounts[*j], *a, &rent))
-            .map(|(j, _)| *j)
-            .collect();
-        if keep.len() == set.len() {
-            break out;
-        }
-        require!(!keep.is_empty(), HeirloomError::RecipientNotRentExempt);
-        set = keep;
-    };
+    }
 
     let forfeited_bitmap = !vault.claimed_bitmap & full_bitmap(vault.heirs.len());
     vault.claimed_bitmap |= forfeited_bitmap;
     vault.claimed_total = vault
         .claimed_total
-        .checked_add(available)
+        .checked_add(paid)
         .ok_or(HeirloomError::Overflow)?;
     vault.status = VaultStatus::Settled;
 
     for (j, amount) in payouts {
-        if amount > 0 {
-            ctx.accounts.vault.sub_lamports(amount)?;
-            accounts[j].add_lamports(amount)?;
-        }
+        ctx.accounts.vault.sub_lamports(amount)?;
+        accounts[j].add_lamports(amount)?;
     }
-    emit!(UnclaimedSwept { vault: ctx.accounts.vault.key(), amount: available, forfeited_bitmap });
+    emit!(UnclaimedSwept {
+        vault: ctx.accounts.vault.key(),
+        amount: paid,
+        undelivered: available - paid,
+        forfeited_bitmap,
+    });
     Ok(())
 }

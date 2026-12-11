@@ -10,7 +10,7 @@ pub enum HeirloomError {
     SharesNotFull,
     #[msg("The same heir is listed twice")]
     DuplicateHeir,
-    #[msg("The owner cannot be their own heir, and heirs cannot be the default key")]
+    #[msg("Heirs must be wallets that can sign: not the owner, the vault, the default key or an off-curve address")]
     InvalidHeir,
     #[msg("Check-in interval is out of range")]
     InvalidInterval,
