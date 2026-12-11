@@ -1,7 +1,7 @@
 # Heirloom security review
 
 Status: internal review (AI-assisted, Solana auditor checklist), not a paid audit. Devnet only.
-Date: 2026-12-10. Program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`, Anchor 1.2.1.
+Date: 2026-12-10, updated 2026-12-11 after an independent audit (9/10, no Critical, High or Medium). Program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`, Anchor 1.2.1.
 Scope: every instruction in `programs/heirloom/src`, the dependency tree, and the Kit client helpers in `app/src/lib/heirloom.ts`.
 
 ## Deployment facts
@@ -12,33 +12,41 @@ Scope: every instruction in `programs/heirloom/src`, the dependency tree, and th
 | Program id | `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv` |
 | ProgramData | `7qAsVQ8AaTTa3og6Qm6da8tFFqSrGxwaLmGNRMSGQzcq` |
 | Upgrade authority (public key) | `FsAJNXKPoaxFsFXqBMzSDK4bfYK3F1jAmVzBdebWF3AK` (throwaway devnet deployer) |
-| Deployed binary | slot 519520050, 198,944 bytes allocated |
-| Binary in this repo | 221,624 bytes, sha256 prefix `325a1d76` (shasum of `target/deploy/heirloom.so`) |
+| Source commit | `f8b3ca7eb9e38d9334e2bbf485c6a84a656143a7` (public repo) |
+| Deployed binary | verified build, sBPF v3, 225,144 bytes, deployed 2026-12-11 in slot 531756658, tx `3YxHvPPeSbmir5RzaCmXv8JDnBo1HGfX1oZ9byg88eftznwRpUtwFsSbjEFPN1mLkukF649h76wpAgZ2vzJxRfKH` |
+| Verified build hash (`solana-verify build`) | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` |
+| On-chain hash (`solana-verify get-program-hash -u devnet`) | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` (equal) |
+| Rebuild from a fresh clone of the public repo at that commit | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` (equal) |
+| IDL | upgraded on-chain with `anchor idl upgrade`; `anchor idl fetch` returns exactly `target/idl/heirloom.json` |
+| Previous binary | slot 519520050, hash `b8c00fd6...fbb`, 198,944 bytes; program data extended by 50,000 bytes for the upgrade |
 
-The upgrade from this repo needs `solana program extend` (about 23 KB more) before `solana program deploy`, because the new binary is larger than the allocated program data. The devnet upgrade has **not** been done yet; it waits for an independent re-review. A mainnet deployment would need the upgrade authority moved to a multisig or made immutable, and a verifiable build (`solana-verify`).
+The binary on devnet is the one tested: the 39 LiteSVM tests, the Surfpool end-to-end tests and a 10,000-case release fuzz run were all re-run against this exact file (hash above). A mainnet deployment would still need the upgrade authority moved to a multisig or made immutable.
+
+### Live check on devnet (2026-12-11, `app/scripts/devnet-scenario.mts`)
+
+A throwaway owner created a vault with heirs at 99.99% and 0.01% (both empty wallets), deposited 0.01 SOL, waited out the 60-second demo interval, then: a claim before unlock was rejected with `StillLocked` (simulated); the 0.01% heir's claim to its own empty wallet was rejected with `RecipientNotRentExempt` (simulated) and succeeded to a funded recipient; the last heir's claim settled the vault; `close_settled` returned the rent and the vault account was gone. Transactions: initialize and deposit `5XNWWBYbbh11pV7U5ZcF7YHHVH8ViMf5uoXUAyYAA96FZrfYCmUSa1dGte9wtJF6oq6crHCS61xSSqPYN5HyQpNL`, claim with recipient `3CRFAJ22mBSdMg4yy3hEgs28z3tvgrkBdRpkd6oyBqt3Bha84UpCMwuP5LK2ume6Bovt6VjUPSx1foPKo96sbLfo`, last claim `5NqXVCpeYFo7UFphrh7AgANBsyPYAxffLe4Csdh94XY59C1rrgJu65DquAGRBgb77j4bcqmvftob28VXwkQbjjZB`, close `319GNEQqb47CzDnfD9x3JfgeVSVcD366iw3Bw8Cosbdr4HCbhZz3RB3UdHR9UKfEh9GC9Zoc95jSPTwzjVUvQWAY`. The live app (https://heirloom-nine-gray.vercel.app) was redeployed from the same commit.
 
 ## Verifiable build recipe
 
-The devnet binary was built with `anchor build`, which is not reproducible across machines, so it is not a verified build yet. Before the next devnet upgrade (and always before mainnet), build and deploy through `solana-verify` so anyone can rebuild the same bytes from a public commit. Needs Docker (not installed on the review machine, so these steps were not run here).
+`anchor build` is not reproducible across machines, so the devnet binary is built and deployed through `solana-verify` (Docker; colima on the review machine). `[workspace.metadata.cli] solana = "4.1.2"` in `Cargo.toml` selects the build image. `--arch v3` is required: the default v0 output is rejected by devnet ("sbpf_version ... not enabled").
 
 ```bash
-# 1. Deterministic build in the solana-verify Docker image, from the workspace root
-solana-verify build --library-name heirloom
-solana-verify get-executable-hash target/deploy/heirloom.so      # record this hash
+# 1. Deterministic build from the workspace root
+solana-verify build --library-name heirloom --arch v3
+solana-verify get-executable-hash target/deploy/heirloom.so      # c63f163e...e61c
 
 # 2. Deploy exactly that file (do not run anchor build in between; it would overwrite it)
-solana program extend 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv 30000 --url devnet --keypair <upgrade-authority>
-solana program deploy target/deploy/heirloom.so --program-id 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv --url devnet --keypair <upgrade-authority>
+solana program extend 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv <bytes> --url devnet --keypair <upgrade-authority>
+solana program deploy target/deploy/heirloom.so --program-id 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv \
+  --upgrade-authority <upgrade-authority> --url devnet --keypair <upgrade-authority>
 
 # 3. Anyone can check that the chain runs the public source
 solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv
-solana-verify verify-from-repo -u devnet --program-id 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv \
-  https://github.com/seunghyeon1004/heirloom --commit-hash <commit> --library-name heirloom --mount-path .
+git clone https://github.com/seunghyeon1004/heirloom && cd heirloom && git checkout f8b3ca7
+solana-verify build --library-name heirloom --arch v3 && solana-verify get-executable-hash target/deploy/heirloom.so
 ```
 
-The hash from step 1 must equal the hash from step 3. The toolchain is pinned in `rust-toolchain.toml` and `Cargo.lock` is committed, which the deterministic build relies on. Remote (OtterSec API) verification only works on mainnet; on devnet the local comparison in step 3 is the check.
-
-Hashes today (`solana-verify` 0.6.1 installed, no Docker): the deployed devnet program hashes to `b8c00fd660d3d1530af9f9742a9d83de8d2142703b5e077ee7ad26d8ea638fbb` (`get-program-hash`, the pre-fix binary); the `anchor build` output in this repo hashes to `61f96b6e90612ebb5f840c75b650930defb236f498c1d6976ca872205d1aaf24` (`get-executable-hash`). They differ because the program changed; after the verified upgrade both must match the step 1 hash.
+`solana-verify verify-from-repo` does the same in one step, but on this machine it failed before building: it clones into `/tmp`, which colima does not share with the build container ("chdir to cwd ... no such file or directory"). The manual clone-and-build above (in a folder under the home directory) is the equivalent check and matched. Remote (OtterSec API) verification is mainnet-only.
 
 ## Method
 
@@ -61,6 +69,10 @@ Trident was not tried: its Anchor 1.2 support was unclear and the `proptest` har
 | L-2 | Low | An heir key equal to the vault PDA can never sign, so that share could never be claimed | Fixed |
 | I-1 | Info | Anchor IDL copies a field's doc comment onto a same-named event field | Fixed |
 | I-2 | Info | Advisories and yanked versions in the dependency tree | Fixed or allowlisted with reasons |
+| A-L1 | Low | (independent audit, 41520e1) Sweep redistributed an undeliverable sliver to co-heirs, so a co-heir could time a sweep to gain it; with no payable heir the sweep failed | Fixed |
+| A-I5 | Info | (independent audit) Heir keys off the ed25519 curve (PDAs) can never sign a claim | Fixed |
+| A-I4 | Info | (independent audit) After `close_settled` the same PDA can hold a new vault | Documented, client guidance below |
+| A-I3 | Info | (independent audit) Legacy Claiming vaults count the deadline from unlock | Documented below |
 
 ### H-1 Tiny share to a brand-new heir wallet
 
@@ -82,13 +94,25 @@ Abuse analysis:
 - The window cannot be shortened. It starts at the first claim, which itself is only possible after `last_heartbeat + interval + grace` and any guardian pause. A vault that sat unlocked for years still gives every heir a full year after the first on-chain `Claimed` event, rather than a deadline that might already be past.
 - The first-claim time is stored in `paused_until` (see Layout). From Claiming on, no instruction can write that field again (owner and guardian instructions require Active), and the fuzzer checks it never changes.
 - The caller earns nothing and cannot add payees: the remaining accounts must be exactly the claimed heirs, in heir order, writable. Missing, reordered, extra, unclaimed or read-only accounts fail with `WrongHeirAccounts`.
-- A claimed heir whose wallet cannot take its portion (empty wallet and portion below rent) is skipped and its portion goes to the other claimed heirs. Skipping only raises the others' portions, so the loop ends in at most five rounds. If nobody can receive, the sweep fails with `RecipientNotRentExempt`; anyone can send a little SOL to one of those heirs and retry.
+- Amounts are fixed pro rata over all claimed heirs and never depend on anyone's wallet balance, so nobody gains by choosing when to sweep (see A-L1). A portion that an empty wallet cannot take (below the rent minimum of an empty account, under 0.00089 SOL) is not paid and stays in the vault; `close_settled` returns it to the owner with the rent. The sweep never fails for rent reasons.
 
-Tests: `lost_heir_key_vault_settles_after_claim_deadline` (t-1 refused, t allowed, cranker earns nothing), `slow_heir_can_still_claim_until_someone_sweeps`, `sweep_cannot_be_used_early_or_with_wrong_accounts`, `sweep_skips_a_claimed_heir_whose_wallet_cannot_take_the_payout`; Surfpool e2e `a lost heir key ...`.
+Tests: `lost_heir_key_vault_settles_after_claim_deadline` (t-1 refused, t allowed, cranker earns nothing), `slow_heir_can_still_claim_until_someone_sweeps`, `sweep_cannot_be_used_early_or_with_wrong_accounts`, `sweep_payouts_do_not_depend_on_a_co_heirs_wallet_balance`, `sweep_never_fails_when_no_claimed_heir_can_receive`; Surfpool e2e `a lost heir key ...`.
 
 ### L-1 Settled vaults kept their rent
 
 Fix (`instructions/close_settled.rs`): permissionless `close_settled`, only when Settled, closes the vault with `close = owner` (bound by `has_one = owner`). The owner paid the rent, so it goes back to the owner, together with anything sent to the vault after settlement. The PDA is then free for a new vault. Tests: `close_settled_returns_rent_to_owner_only_when_settled`, Surfpool e2e.
+
+### A-L1 Sweep timing (independent audit)
+
+The first version of `sweep_unclaimed` paid the claimed heir keys and, when one of those wallets was empty and its portion below rent, skipped that heir and gave its portion to the other claimed heirs. Two problems followed: a co-heir could run the sweep while another heir's wallet was empty and collect that heir's sliver, and if no claimed heir could receive, the sweep failed and the vault stayed in Claiming. The audit suggested rolling the dust into the last payable heir; that still pays a co-heir, so the timing incentive would remain.
+
+Fix: amounts are computed once, pro rata over all claimed heirs, with no dependence on balances. Each deliverable amount is paid; an undeliverable one stays in the vault, the vault settles regardless, and `close_settled` returns it to the owner with the rent. `claimed_total` counts only what was paid and the `UnclaimedSwept` event reports `undelivered`. The most an heir can lose this way is one sliver below the rent minimum of an empty wallet (under 0.00089 SOL), and only if their wallet is empty at sweep time; keeping any balance in the wallet avoids it.
+
+Tests (both failed before the fix): `sweep_payouts_do_not_depend_on_a_co_heirs_wallet_balance` (the same sweep with the co-heir's wallet funded and empty pays the other heir exactly the same, 499,900,000 lamports before the fix vs 499,800,039 after), `sweep_never_fails_when_no_claimed_heir_can_receive` (failed with `RecipientNotRentExempt`). Fuzz invariant 12 now checks every sweep payout against a balance-independent model.
+
+### A-I5 Heir keys that can never sign
+
+`validate_heirs` now requires `is_on_curve()` for every heir key (on-chain this is the `sol_curve_validate_point` syscall), so a PDA or other off-curve address cannot be named in `initialize` or `update_config`. Test: `heir_keys_that_can_never_sign_are_rejected` (failed before the fix). This also covers L-2.
 
 ### L-2 Heir equal to the vault PDA
 
@@ -126,12 +150,13 @@ Tests are in `programs/heirloom/tests/vault.rs` unless marked `fuzz` (`fuzz.rs`,
 | Relay | Keeps the vault alive forever | Accepted: the owner chooses and can rotate the relay | documented |
 | Owner | Changes the deal after heirs start claiming | Every owner instruction requires Active | `owner_and_guardian_lose_powers_once_claiming_starts`, fuzz 10 |
 | Owner | Drains the vault below rent or overdraws | `withdrawable()` excludes the rent minimum | `owner_can_withdraw_but_not_below_rent`, fuzz 7 |
-| Owner | Lists the vault PDA or itself as heir | `validate_heirs` | `initialize_rejects_bad_heirs_and_timing`, `vault_pda_cannot_be_an_heir` |
+| Owner | Lists the vault PDA, an off-curve key or itself as heir | `validate_heirs` (`is_on_curve`, not owner, not vault) | `initialize_rejects_bad_heirs_and_timing`, `vault_pda_cannot_be_an_heir`, `heir_keys_that_can_never_sign_are_rejected` |
+| Co-heir | Times a sweep to collect another heir's undeliverable sliver | Sweep amounts never depend on balances; undeliverable slivers stay for the owner | `sweep_payouts_do_not_depend_on_a_co_heirs_wallet_balance`, fuzz 12 |
 | Fee sponsor | Pays the fee for an heir | Cannot redirect the share: the heir signs the recipient | `tiny_share_to_brand_new_heir_wallet_can_still_be_claimed` |
 | Validator | Skews the clock | Windows are hours to a year, except the 60 s demo floor (mainnet blocker) | documented |
 | Upgrade authority | Replaces the program | Devnet throwaway key today; mainnet needs a multisig or immutability and a verified build | documented below |
 | Web app or AI layer | Tricks a user into signing | Simulate before signing, Claude has no keys, server re-reads chain facts | outside this program; see README |
-| Any caller | Exhausts compute | Every instruction is bounded (at most 5 heirs); measured max about 10.3k CU | `compute_units_per_instruction_stay_within_budget` |
+| Any caller | Exhausts compute | Every instruction is bounded (at most 5 heirs); measured max about 10.0k CU | `compute_units_per_instruction_stay_within_budget` |
 
 ## Compute units
 
@@ -139,17 +164,17 @@ Measured by `compute_units_per_instruction_stay_within_budget` (LiteSVM, worst-c
 
 | Instruction | CU |
 |---|---|
-| initialize (5 heirs) | 8,736 |
+| initialize (5 heirs) | 9,563 |
 | deposit | 7,424 |
 | heartbeat (relay) | 5,565 |
 | withdraw | 6,178 |
-| update_config (all fields) | 6,424 |
+| update_config (all fields) | 7,251 |
 | set_guide_hash | 5,620 |
 | guardian_pause | 5,553 |
 | claim (first, snapshot) | 7,385 |
 | claim (middle) | 7,401 |
 | claim (last, settles) | 6,580 |
-| sweep_unclaimed (4 claimed heirs) | 10,286 |
+| sweep_unclaimed (4 claimed heirs) | 10,017 |
 | close_settled | 4,307 |
 | cancel | 4,153 |
 
@@ -162,7 +187,8 @@ Measured by `compute_units_per_instruction_stay_within_budget` (LiteSVM, worst-c
 - **Post-settlement transfers** go to the owner via `close_settled`, not to the heirs.
 - **No heir ever claims.** Then the vault stays Active and nobody can sweep it. The funds are stuck, not stolen.
 - **Clock.** Unlock and deadline use `Clock::unix_timestamp`, which can drift by seconds to minutes. Only the 60-second demo interval is short enough for that to matter.
-- **Legacy Claiming vaults.** A devnet vault that entered Claiming before this upgrade has `paused_until` from before the first claim, so its deadline counts from its unlock time instead. That only affects test vaults on devnet.
+- **Vault identity after close (A-I4).** `close_settled` frees the PDA, and the owner can create a new vault at the same address. Clients and indexers must key a vault by address plus `created_at` (or the `VaultCreated` event), not by address alone, so history from a closed vault is never shown as the new one.
+- **Legacy Claiming vaults (A-I3).** A devnet vault that entered Claiming before this upgrade has `paused_until` from before the first claim, so its deadline counts from its unlock time instead. That only affects test vaults on devnet.
 - **Reentrancy and CPI.** The only CPI is the system transfer in `deposit`. Claims, sweeps and withdrawals move lamports directly after all state changes.
 
 ## Invariants
@@ -171,7 +197,7 @@ Checked by `fuzz.rs` after every step of every random sequence. "Model" means th
 
 1. A non-last claim pays exactly `floor(snapshot * bps / 10000)` to the recipient (model); the last claim pays everything above rent. The snapshot is the withdrawable balance at the first claim. Since each claim is checked against the same formula, the total is the same in any order.
 2. At Settled, total paid = snapshot + stray lamports that arrived between the first claim and settlement; `claimed_total` always equals what was actually paid (model).
-3. Liveness, on a fork of the chain after every step: (a) every unclaimed heir can claim (directly, or through a funded recipient if the own wallet is empty) and the vault ends Settled with exactly the rent minimum; (b) if only one heir ever claims, the vault still settles through `sweep_unclaimed` once the deadline passes.
+3. Liveness, on a fork of the chain after every step: (a) every unclaimed heir can claim (directly, or through a funded recipient if the own wallet is empty) and the vault ends Settled with exactly the rent minimum; (b) if only one heir ever claims, the vault still settles through `sweep_unclaimed` once the deadline passes, even when every claimed heir's wallet is empty.
 4. Status only moves forward: Active, then Claiming, then Settled.
 5. `pauses_used <= 3`; while Active, `paused_until <= time of the latest pause + 30 days`; a pause never changes `last_heartbeat` or the balance.
 6. No claim succeeds before `max(last_heartbeat + interval + grace, paused_until)` (model).
@@ -180,7 +206,7 @@ Checked by `fuzz.rs` after every step of every random sequence. "Model" means th
 9. `update_config` and `set_guide_hash` never change the balance, snapshot, `claimed_total`, bitmap or status.
 10. Every owner instruction (deposit, withdraw, heartbeat, update, guide, cancel) fails once the first claim has happened; after it, heirs, timing, guardian, relay, guide hash, snapshot and first-claim time never change.
 11. No double claim; no payout to a non-heir signer; a sweep pays nothing to heirs who never claimed (the caller earning nothing is a unit test).
-12. A sweep before the model's deadline (first-claim time + 365 days) fails; after it, a sweep either settles with exactly the rent minimum left or fails only with `RecipientNotRentExempt`.
+12. A sweep before the model's deadline (first-claim time + 365 days) fails; after it, a sweep always succeeds and settles. Each claimed heir receives exactly the model's pro-rata amount over all claimed heirs (computed without looking at any balance) if its wallet can take it, otherwise nothing; the vault keeps exactly rent + the undelivered amounts. At Settled, paid + (vault balance above rent) = snapshot + every stray.
 13. `close_settled` succeeds only when Settled and pays the whole balance to the owner.
 14. Every success or failure matches the model's expectation (for example withdraw succeeds iff `0 < amount <= withdrawable` and the vault is Active).
 
@@ -194,6 +220,16 @@ Two independent release runs on the final binary (`target/deploy/heirloom.so`, s
 | 2 | 170,000 | 5,098,317 | 3,596.1 s (11:23 to 12:23 KST, 2026-12-10) | pass |
 | Total | 340,000 | 10,195,780 | about 2 h of fuzzing | no invariant break |
 
+After the audit fixes (A-L1, A-I5), on the final source, 2026-12-11:
+
+| Run | Cases | Steps | Wall time | Result |
+|---|---|---|---|---|
+| 3 | 47,000 | 1,403,737 | 950.1 s (11:18 to 11:34 KST) | pass |
+| 4 | 47,000 | 1,408,294 | 949.3 s (11:18 to 11:34 KST) | pass |
+| 5, on the deployed verified binary | 10,000 | 300,275 | 193.7 s | pass |
+
+The two-hour runs above predate the sweep change; runs 3 to 5 cover the current sweep rule and invariant 12.
+
 State-changing steps in run 1 (run 2 within 1%): deposit 221,218; withdraw 99,461; heartbeat 54,954; guardian_pause 188,582; claim 113,312; update_config 93,813; set_guide_hash 98,417; clock advance 919,943; stray transfer 298,957; cancel 24,757; sweep_unclaimed 13,716; close_settled 9,794. Each step also runs the two liveness forks, so the number of claims and sweeps executed is several times higher. The default `cargo test` run uses 256 cases.
 
 Mutation check (2,000 cases each, the injected bug reverted after each run):
@@ -203,6 +239,7 @@ Mutation check (2,000 cases each, the injected bug reverted after each run):
 | First claim does not record its time (deadline counts from unlock) | invariant 12, "sweep before the deadline succeeded" |
 | Guardian allowed a 4th pause | invariant 14 / 5 (after biasing the generator towards the guardian; the first generator missed it, which is why it was changed) |
 | Sweep does not skip wallets that cannot take a payout | sweep failed with the runtime's rent error |
+| Sweep rolls an undeliverable sliver into the next payee (the audit's suggested design, A-L1) | invariant 12, "sweep payout depends on something besides shares" (3,000 cases) |
 | Non-last share computed on the live balance instead of the snapshot | invariant 1 |
 | `set_guide_hash` writes `claimed_total` | invariant 9 |
 
@@ -226,7 +263,7 @@ Client compatibility: `claim` gained the `recipient` account, so the old client'
 ## Known limitations and mainnet blockers
 
 - `MIN_INTERVAL_SECS = 60` and a zero grace period exist for live demos. **Mainnet blocker**: raise the floor to days.
-- No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority and a verifiable build.
+- No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority (the verifiable build is already in place).
 - Native SOL only. USDC is planned with its own per-mint PDA; the USDC mint's freeze authority is a risk to write down then, not relevant now.
 - If no heir ever claims, funds stay in the vault.
 - One vault per owner.

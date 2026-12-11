@@ -18,8 +18,20 @@ assert.ok(RPC_URL.includes('devnet'), 'devnet only');
 const owner = await createKeyPairSignerFromBytes(new Uint8Array(JSON.parse(readFileSync(file, 'utf8'))));
 const heirA = await generateKeyPairSigner(); // empty wallet, 99.99%
 const heirB = await generateKeyPairSigner(); // empty wallet, 0.01%
-const bal = async (a: string) => (await rpc.getBalance(a as never, { commitment: 'confirmed' }).send()).value;
+const bal = async (a: string) => (await retry(() => rpc.getBalance(a as never, { commitment: 'confirmed' }).send())).value;
 const log = (s: string) => console.log(`${new Date().toISOString()} ${s}`);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// The public devnet RPC rate-limits (429); retry reads and sends with backoff.
+async function retry<T>(f: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await f();
+    } catch (e) {
+      if (i >= 8 || !String((e as { context?: { message?: string } }).context?.message ?? e).includes('Too Many')) throw e;
+      await sleep(2_000 * (i + 1));
+    }
+  }
+}
 
 log(`owner ${owner.address}  vault ${await vaultAddress(owner.address)}`);
 let sig = await sendAndConfirm(owner, [
@@ -46,7 +58,7 @@ assert.ok(!sim.ok && sim.error?.startsWith('StillLocked'), sim.error ?? 'claim s
 log('claim before unlock: StillLocked (simulated)');
 
 const unlock = Number(v.data.lastHeartbeat) + 60;
-while ((await chainNow()) < unlock + 2) await new Promise((r) => setTimeout(r, 3_000));
+while ((await retry(chainNow)) < unlock + 2) await sleep(10_000);
 log('demo interval passed');
 
 // Heir B's 1_000 lamports cannot go to its own empty wallet: clear error, then a funded recipient.

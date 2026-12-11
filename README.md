@@ -8,7 +8,7 @@ A dead-man's switch for crypto inheritance on Solana. You lock SOL in a program-
 - Live demo: https://heirloom-nine-gray.vercel.app
 - Demo video: https://youtu.be/LiBoJAFgH70
 - Pitch deck: [docs/deck.pdf](docs/deck.pdf)
-- Deploy tx (devnet): [2iynxBB…62o91](https://explorer.solana.com/tx/2iynxBBvwmCJz4pghus6bQo6vQbZqYMbw1NhgmHqnJk73oBH8WPUDY4VfcrGXoKhD4G9abeRkGJY4SwTTL562o91?cluster=devnet), IDL published on-chain
+- Deploy tx (devnet, verified build of commit f8b3ca7, 2026-12-11): [3YxHvPP…xRfKH](https://explorer.solana.com/tx/3YxHvPPeSbmir5RzaCmXv8JDnBo1HGfX1oZ9byg88eftznwRpUtwFsSbjEFPN1mLkukF649h76wpAgZ2vzJxRfKH?cluster=devnet), IDL published on-chain. On-chain hash `c63f163e…e61c` equals `solana-verify build` of the public commit (see `docs/SECURITY_REVIEW.md`)
 - Example demo vault on devnet: [A943…6xxb](https://explorer.solana.com/address/A943ZDs8jAjxLx3NzgZWDVDU5u2LpwhLNCvAbfQp6xxb?cluster=devnet) (created, checked in, guide sealed, guardian pause, two claims)
 - Built for the MLH Solana Hackathon (Nov 6 to 8, 2026) by Seunghyeon Baek
 
@@ -86,7 +86,7 @@ stateDiagram-v2
 `initialize(heirs, interval, grace, guardian?, heartbeat_authority?)`, `deposit(amount)`, `heartbeat()`, `withdraw(amount)`, `update_config(...)`, `set_guide_hash(hash)`, `cancel()`, `guardian_pause(secs)`, `claim()` (accounts: heir signer, `recipient`, vault), `sweep_unclaimed()` (permissionless; remaining accounts = heirs who claimed), `close_settled()` (permissionless).
 
 - `claim` pays the heir's share to a `recipient` the heir signs for, usually the heir's own wallet. A brand-new heir wallet whose share is below the rent-exempt minimum of an empty account (about 0.00089 SOL) gets a clear `RecipientNotRentExempt` error and can name any funded account instead, so a tiny share can always be claimed.
-- `sweep_unclaimed` exists for a lost heir key. One year after the first claim, anyone may split what is left among the heirs who already claimed, pro rata to their shares, and settle the vault. Until someone does, a late heir can still claim normally. The year counts from the first claim, not from the unlock, so a vault that sat unlocked for years still gives the other heirs a full year after the first on-chain `Claimed` event.
+- `sweep_unclaimed` exists for a lost heir key. One year after the first claim, anyone may split what is left among the heirs who already claimed, pro rata to their shares, and settle the vault. The amounts never depend on wallet balances, so nobody gains by timing the sweep; a sliver an empty wallet cannot take (under 0.00089 SOL) stays in the vault and returns to the owner at `close_settled`. Until someone does, a late heir can still claim normally. The year counts from the first claim, not from the unlock, so a vault that sat unlocked for years still gives the other heirs a full year after the first on-chain `Claimed` event.
 - `close_settled` closes a settled vault and returns its rent, plus anything sent to it after settlement, to the owner who paid it.
 
 ## Security notes
@@ -107,7 +107,7 @@ stateDiagram-v2
 Requirements: Rust (the toolchain is pinned in `rust-toolchain.toml`), Solana CLI 4.x, Anchor CLI 1.2.1, Node 20.18+ and Surfpool 1.5.
 
 ```bash
-# program + 37 LiteSVM tests + the property-based fuzz test (256 random sequences)
+# program + 39 LiteSVM tests + the property-based fuzz test (256 random sequences)
 NO_DNA=1 anchor test --skip-deploy   # Anchor.toml targets devnet; --skip-deploy keeps tests local
 
 # longer fuzz run (release build is about 8x faster)
@@ -115,6 +115,13 @@ PROPTEST_CASES=20000 cargo test --release -p heirloom --test fuzz -- --nocapture
 
 # dependency checks (policy and reasons in deny.toml and .cargo/audit.toml)
 cargo audit && cargo deny check
+
+# reproducible build (Docker), then compare with the chain
+solana-verify build --library-name heirloom --arch v3
+solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv
+
+# full scenario on devnet with a funded throwaway key: create, deposit, wait 60 s, claim with recipient, close
+cd app && npx tsx scripts/devnet-scenario.mts <payer.json>
 
 # end-to-end test through the generated Kit client on an embedded Surfpool surfnet
 cd app && npm install && npm run test:surfpool
@@ -136,7 +143,7 @@ solana program deploy target/deploy/heirloom.so --program-id .keys/program-keypa
   --url devnet --keypair .keys/deployer.json
 ```
 
-Test coverage (`programs/heirloom/tests/vault.rs`): config storage; bad shares, zero share, duplicate heir, owner as heir, too many heirs, interval and grace bounds, re-initialisation; withdraw limits and rent floor; non-owner withdraw and deposit; heartbeat by the owner and relay vs. strangers; the relay cannot withdraw, update or cancel; the exact unlock boundary (t-1 fails, t succeeds); the 60/40 split with odd lamports, double claim, non-heir and settled; owner and guardian powers ending after the first claim; owner activity reviving an expired but unclaimed vault; stray lamports going to the last heir; guardian pause bounds, count and inability to move funds; heartbeat clearing pauses; update validation; guide hash owner-only; cancel refund and re-create; a fake vault owned by another program; five heirs claiming in any order with an exact total; a 1 bps heir with an empty wallet claiming through a funded recipient (first and last claimer); recipient rules (not the vault, not a program, heir must sign); the claim deadline (t-1 refused, t allowed, counted from the first claim), sweep account-list checks (missing, reordered, unclaimed, stranger, read-only), the pro-rata sweep and a sweep that skips a claimed heir whose empty wallet cannot take its sliver; `close_settled` only when settled, rent to the owner only, then re-create; a vault written byte-for-byte in the deployed 371-byte layout running heartbeat, claims, sweep and close on the new program; the vault PDA as heir; for every instruction, a vault owned by another program, at a non-PDA address, with a wrong discriminator or read-only, and a missing or wrong signer; a fake system program, unknown and truncated instruction data; compute units per instruction (all under 15,000 CU, measured in `docs/SECURITY_REVIEW.md`).
+Test coverage (`programs/heirloom/tests/vault.rs`): config storage; bad shares, zero share, duplicate heir, owner as heir, too many heirs, interval and grace bounds, re-initialisation; withdraw limits and rent floor; non-owner withdraw and deposit; heartbeat by the owner and relay vs. strangers; the relay cannot withdraw, update or cancel; the exact unlock boundary (t-1 fails, t succeeds); the 60/40 split with odd lamports, double claim, non-heir and settled; owner and guardian powers ending after the first claim; owner activity reviving an expired but unclaimed vault; stray lamports going to the last heir; guardian pause bounds, count and inability to move funds; heartbeat clearing pauses; update validation; guide hash owner-only; cancel refund and re-create; a fake vault owned by another program; five heirs claiming in any order with an exact total; a 1 bps heir with an empty wallet claiming through a funded recipient (first and last claimer); recipient rules (not the vault, not a program, heir must sign); the claim deadline (t-1 refused, t allowed, counted from the first claim), sweep account-list checks (missing, reordered, unclaimed, stranger, read-only), the pro-rata sweep, sweep payouts that do not depend on a co-heir's wallet balance, a sweep that settles even when no claimed heir can receive; off-curve (PDA) heir keys rejected; `close_settled` only when settled, rent to the owner only, then re-create; a vault written byte-for-byte in the deployed 371-byte layout running heartbeat, claims, sweep and close on the new program; the vault PDA as heir; for every instruction, a vault owned by another program, at a non-PDA address, with a wrong discriminator or read-only, and a missing or wrong signer; a fake system program, unknown and truncated instruction data; compute units per instruction (all under 15,000 CU, measured in `docs/SECURITY_REVIEW.md`).
 
 Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vault (1 to 5 heirs with lopsided shares, some heirs with empty wallets, tiny to large pots) and up to 60 random instructions from every entry point, including stray transfers and big clock jumps. A reference model checks the invariants listed in `docs/SECURITY_REVIEW.md` after every step, and on a copy of the chain it checks that every heir can still claim and that the vault can still settle if only one heir ever shows up. Five injected bugs (see the review) were each caught. Two one-hour release runs (340,000 cases, 10.2 million steps) found no invariant break.
 
@@ -150,7 +157,6 @@ Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vau
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.
 - Clock: unlock and deadline use the validator clock (`Clock::unix_timestamp`), which can drift by seconds to minutes. All windows are long enough for that not to matter, except the 60-second demo interval.
 - The `heartbeat_authority` key can keep the vault alive forever if it keeps signing. Do not hand it to an automated service you do not control.
-- Program changes since the devnet deploy (recipient on `claim`, `sweep_unclaimed`, `close_settled`) are in this repo but not yet on devnet; the upgrade needs a program-data extension because the new binary is larger.
 - The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect and act as the owner ("Use my wallet"). That path is implemented, but it was not tested with a real extension: the test browser had none installed.
 - The handoff guide text is stored only in the browser in this prototype. The chain holds only its SHA-256. A production version would encrypt it to the heirs, store it off-chain, and release it after a claim.
 - The check-in is in-app chat. It does not send email or Telegram reminders yet, and there is no scheduled relay. The `heartbeat_authority` relay key is supported and tested on-chain, but the hosted relay is not wired up.
