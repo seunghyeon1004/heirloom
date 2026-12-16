@@ -18,6 +18,7 @@ import {
   ixGuardianPause,
   ixCancel,
   ixSetGuideHash,
+  ixCloseSettled,
   type VaultSnapshot,
   type VaultView,
   LAMPORTS_PER_SOL,
@@ -506,10 +507,47 @@ function OwnerPanel(props: PanelProps & { personas: Personas; loading: boolean; 
       <CheckIn {...props} snap={snap} view={view} />
       <Funds {...props} snap={snap} view={view} />
       <GuideComposer {...props} snap={snap} />
-      {view.phase !== 'active' && view.phase !== 'grace' && view.phase !== 'claimable' && (
-        <p className="notice">Heirs have started claiming, so the owner can no longer change or withdraw from this vault. To run the demo again, reset the demo wallets below.</p>
+      {view.phase === 'claiming' && (
+        <p className="notice">Heirs have started claiming, so the owner can no longer change or withdraw from this vault.</p>
       )}
+      {view.phase === 'settled' && <CloseSettled {...props} snap={snap} />}
     </>
+  );
+}
+
+function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { snap: VaultSnapshot }) {
+  const mine = pending?.explain.action === 'close_settled';
+  const owner = snap.data.owner;
+  return (
+    <section className="sheet">
+      <h2>Close the settled vault</h2>
+      <p className="small muted">Every heir has been paid. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
+      {mine && pending ? (
+        <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Vault closed')} />
+      ) : (
+        <div className="row">
+          <button
+            className="btn btn-primary"
+            disabled={!!pending}
+            onClick={() =>
+              setPending({
+                title: 'Close the settled vault',
+                signer: me,
+                confirmLabel: 'Sign and close',
+                build: async () => [await ixCloseSettled(owner)],
+                rows: [
+                  ['Program', 'Heirloom close_settled'],
+                  ['Returns to the owner', `${formatSol(snap.lamports)} SOL rent deposit`],
+                ],
+                explain: { action: 'close_settled', owner, amountLamports: snap.lamports.toString() },
+              })
+            }
+          >
+            Review close with Claude
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

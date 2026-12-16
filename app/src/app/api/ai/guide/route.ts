@@ -17,8 +17,12 @@ export async function POST(req: Request) {
   void _raw;
   const system = `Your job right now: turn the owner's notes in <owner_notes> into a handoff guide their heirs will read after they claim.
 Format: a one-line title, then short numbered steps in plain text (no markdown symbols other than "1." numbering), under 220 words. Cover: what the heirs receive from this vault (use the facts), what else the notes say exists and where, who to contact, and the first three things to do. If the notes mention any secret value, replace it with "[kept offline - see the location above]". Add a final line: "This guide is not a legal will."`;
-  const guide = await ask(system, `${factsBlock(facts)}\n<owner_notes>${notes}</owner_notes>`, 900).catch((e: Error) => {
-    throw e;
-  });
+  let guide: string;
+  try {
+    guide = await ask(system, `${factsBlock(facts)}\n<owner_notes>${notes}</owner_notes>`, 900);
+  } catch (e) {
+    console.error('guide: Claude call failed:', (e as Error).message);
+    return bad('Claude is unavailable right now. Try again in a minute.', 503);
+  }
   return Response.json({ guide });
 }

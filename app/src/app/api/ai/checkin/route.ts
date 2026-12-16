@@ -29,8 +29,9 @@ export async function POST(req: Request) {
 If the conversation is empty, write the check-in message to the owner: 2 or 3 sentences. Greet them, say plainly how long until the check-in is due and how long until heirs could claim, and ask them to confirm they are well and still in control of their wallet. Match urgency to the phase: relaxed when active, clearly urgent but kind when in grace or claimable.
 If the owner has replied, answer in at most 3 sentences. If they say they are fine, thank them and tell them to press "Sign check-in" so their wallet proves it on-chain. If they say something worrying (lost device, someone else has their keys, they are unwell), respond with care, suggest the relevant on-chain action (withdraw, update heirs, ask the guardian to pause) and do not push the check-in.
 Never say the timer has been reset.`;
-  const reply = await ask(system, `${factsBlock(facts)}\n<conversation>\n${transcript || '(empty)'}\n</conversation>`, 400).catch(
-    (e: Error) => `The assistant is unavailable right now (${e.message}). You can still sign the check-in.`,
-  );
+  const reply = await ask(system, `${factsBlock(facts)}\n<conversation>\n${transcript || '(empty)'}\n</conversation>`, 400).catch((e: Error) => {
+    console.error('checkin: Claude call failed:', e.message);
+    return 'Claude is unavailable right now. You can still sign the check-in.';
+  });
   return Response.json({ reply });
 }

@@ -7,7 +7,7 @@ import { formatSol } from '@/lib/heirloom';
 // 8-byte discriminator + Vault::INIT_SPACE (5 heirs max).
 const VAULT_ACCOUNT_BYTES = 371;
 
-const ACTIONS = ['initialize', 'deposit', 'withdraw', 'heartbeat', 'claim', 'guardian_pause', 'cancel', 'set_guide_hash'] as const;
+const ACTIONS = ['initialize', 'deposit', 'withdraw', 'heartbeat', 'claim', 'guardian_pause', 'cancel', 'set_guide_hash', 'close_settled'] as const;
 type Action = (typeof ACTIONS)[number];
 
 export async function POST(req: Request) {
@@ -57,11 +57,15 @@ export async function POST(req: Request) {
     network_fee: 'about 0.000005 SOL, paid by the signer',
     // Every owner-signed Heirloom instruction counts as proof of life and restarts the timer.
     restarts_checkin_timer: ['initialize', 'deposit', 'withdraw', 'heartbeat', 'set_guide_hash'].includes(action),
-    moves_funds: ['initialize', 'deposit', 'withdraw', 'claim', 'cancel'].includes(action),
+    moves_funds: ['initialize', 'deposit', 'withdraw', 'claim', 'cancel', 'close_settled'].includes(action),
     simulation: sim,
   };
   if (action === 'deposit' || action === 'withdraw') tx.amount_sol = formatSol(amount);
   if (action === 'guardian_pause') tx.pause_length = dur(pauseSecs);
+  if (action === 'close_settled') {
+    tx.effect = 'closes a Settled vault (every heir already paid); its rent deposit, plus anything sent to it after settlement, goes back to the owner; the owner can create a new vault afterwards';
+    tx.amount_sol = formatSol(amount);
+  }
   if (action === 'initialize') {
     const d = body?.draft ?? {};
     const heirs = Array.isArray(d.heirs) ? d.heirs.slice(0, 5) : [];
@@ -97,8 +101,10 @@ If simulation.ok is false, start with "This would fail:" and explain the error i
 For a claim, mention that the first claim freezes the pot so every heir's share is computed on the same amount, and that the last heir also receives rounding dust.
 Use restarts_checkin_timer and moves_funds exactly as given; never contradict them.
 End with one sentence starting "Sign only if".`;
-  const explanation = await ask(system, `${factsBlock(facts)}\n<transaction>${JSON.stringify(tx)}</transaction>`, 500).catch(
-    (e: Error) => `The assistant is unavailable right now (${e.message}). Review the details above before signing.`,
-  );
+  // On failure the page gets one plain sentence; the provider's error text stays in the server log.
+  const explanation = await ask(system, `${factsBlock(facts)}\n<transaction>${JSON.stringify(tx)}</transaction>`, 500).catch((e: Error) => {
+    console.error('explain: Claude call failed:', e.message);
+    return "Claude's explanation is unavailable right now. The transaction details above are still exact.";
+  });
   return Response.json({ explanation, tx });
 }
