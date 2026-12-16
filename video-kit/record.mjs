@@ -23,10 +23,11 @@ const RAW = path.join(KIT, 'raw');
 const APP = 'https://heirloom-nine-gray.vercel.app';
 const SIZE = { width: 1920, height: 1080 };
 const ZOOM = Number(process.env.KIT_ZOOM || 1.3);
-// The security review result shown on the "checked" card. Stated as an AI-assisted review, not a human audit.
+// The security review result shown on the "checked" card, worded as the repo records it
+// (docs/SECURITY_REVIEW.md): no score, AI-assisted, not a paid human audit, devnet only.
 const SCORE = {
-  title: 'Security review 10/10',
-  text: 'For the devnet scope, by an AI-assisted review with a Solana auditor checklist. Not a human audit.',
+  title: 'No Critical, High or Medium',
+  text: 'An AI-assisted internal review and an independent AI audit. One Low and the Info items fixed or documented. Not a paid human audit; devnet only.',
 };
 
 // A visible pointer so viewers can follow each click. Purely visual, drawn by the recorder.

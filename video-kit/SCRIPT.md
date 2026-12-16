@@ -1,17 +1,19 @@
 # Heirloom demo video: script and shot list
 
-Length: 2:20 (140 s; the brief allows 2:00 to 3:00). Twenty clips in `clips/`, in this order, each already cut to its slot.
+Length: 2:20 (140 s; the brief allows 2:00 to 3:00). Nineteen clips in `clips/`, in this order, each already cut to its slot.
 Written to be understood with the sound off: every point the voiceover makes is also on screen, in the footage or in the caption.
 
 What the footage is:
 
-- Shots 03 to 12 and 14a come from one continuous take on the live app (https://heirloom-nine-gray.vercel.app) against the
+- Shots 03 to 12 and 14 come from one continuous take on the live app (https://heirloom-nine-gray.vercel.app) against the
   deployed devnet program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`. The four roles are throwaway devnet wallets made
   for this video and loaded the way the app stores its own demo wallets; every action is a real devnet transaction.
-- Shot 10 is the demo timer (90 s interval plus 30 s grace, about two minutes) sped up 14.7x. The caption says so.
-  Other app shots run between 0.8x and 2.2x to fit their slots; `clips.json` lists every speed.
-- Shots 07, 13 and 14b are Solana Explorer pages of the same transactions. Shot 17 is the public repo on GitHub.
+- Shot 10 is the demo timer (90 s interval plus 30 s grace, about two minutes) sped up 14.6x. The caption says so.
+  Other app shots run between 0.95x and 2.6x to fit their slots; `clips.json` lists every speed.
+- Shots 07 and 13 are Solana Explorer pages of the same transactions. Shot 17 is the public repo on GitHub.
 - Shots 01, 02, 15, 16, 18 and 19 are title cards made in HTML (`cards/`). Shot 15 is `architecture.svg`.
+- Claude's explanations in the review cards are real answers from the live app (model `claude-sonnet-5-5`), unedited. They
+  are longer than a viewer can read at this pace; the caption carries the point.
 - The coral ring is a pointer marker added by the recorder, so viewers can follow the clicks.
 
 Voiceover pace: about 2.5 words a second. Each line fits its slot.
@@ -31,23 +33,22 @@ Voiceover pace: about 2.5 words a second. Each line fits its slot.
 | 11 | 1:12.0 to 1:21.0 | `11-heir-a-claims.mp4` | Role switch to Heir A: Your share is ready, review with simulation and Claude, Sign and claim; the deed stamps Claiming | Heir A claims 60%. The first claim freezes the pot, so every share uses the same balance. | Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way. |
 | 12 | 1:21.0 to 1:29.0 | `12-heir-b-settles.mp4` | Role switch to Heir B: review, Sign and claim; the deed stamps Settled, both heirs Claimed: yes | Heir B claims last. The vault settles. | Heir B claims the rest, and the vault settles. |
 | 13 | 1:29.0 to 1:34.0 | `13-explorer-last-claim.mp4` | Solana Explorer: Heir B's claim transaction, balance changes | Heir B's claim on Solana Explorer. | Every payout is on chain. |
-| 14 | 1:34.0 to 1:37.0 | `14a-owner-sees-settled.mp4` | Back to the Owner: the deed reads Settled, both heirs paid | Back to the owner: the vault is settled, every share paid. | Every share is paid. |
-| 15 | 1:37.0 to 1:42.0 | `14b-explorer-close.mp4` | Solana Explorer: the close_settled transaction, rent back to the owner. Sent with the owner's demo wallet by the kit's script: the app has no close button yet | The owner's wallet closes the settled vault; its rent goes back. (Sent by script: no app button yet.) | The owner then closes the vault, and its rent comes back. |
-| 16 | 1:42.0 to 1:51.0 | `15-architecture.mp4` | Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life | An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys. | Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power. |
-| 17 | 1:51.0 to 2:00.0 | `16-how-checked.mp4` | Card: 39 tests, 340,000 fuzz cases, verified build hash, security review result | 39 tests. 340,000 fuzz cases. Security review 10/10 for devnet scope: AI-assisted, not a human audit. | Thirty-nine tests, a long fuzzing run, and an AI-assisted security review: ten out of ten for devnet. Not a human audit. |
-| 18 | 2:00.0 to 2:06.0 | `17-verified-build.mp4` | The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented | The devnet program hash equals a reproducible build of the public commit. | Anyone can check that devnet runs the public code. |
-| 19 | 2:06.0 to 2:13.0 | `18-honest-scope.mp4` | Card: Devnet only, on purpose. Test SOL only, mainnet waits for a paid human audit; AI-assisted review; demo timer; not a legal will | Devnet only. Mainnet waits for a paid human audit. | It runs on devnet only. Mainnet waits for a paid human audit. |
-| 20 | 2:13.0 to 2:20.0 | `19-end.mp4` | End card: Heirloom, app and repo addresses, program id, credit to the MLH x Solana microgrant | heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant | Try it on devnet. Built under an MLH and Solana microgrant. Thank you. |
+| 14 | 1:34.0 to 1:42.0 | `14-owner-closes.mp4` | Back to the Owner: Close the settled vault card, review with simulation and Claude, Sign and close; the deed returns to No vault yet | The owner closes the settled vault. Its rent deposit goes back to the owner. | Finally the owner closes the settled vault, and its rent deposit comes back. |
+| 15 | 1:42.0 to 1:51.0 | `15-architecture.mp4` | Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life | An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys. | Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power. |
+| 16 | 1:51.0 to 2:00.0 | `16-how-checked.mp4` | Card: 39 tests, 340,000 fuzz cases, verified build hash, review result: no Critical, High or Medium findings (AI-assisted internal review and an independent AI audit, not a paid human audit) | 39 tests. 340,000 fuzz cases. AI-assisted review and an independent AI audit: no Critical, High or Medium. Not a human audit. | Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit. |
+| 17 | 2:00.0 to 2:06.0 | `17-verified-build.mp4` | The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented | The devnet program hash equals a reproducible build of the public commit. | Anyone can check that devnet runs the public code. |
+| 18 | 2:06.0 to 2:13.0 | `18-honest-scope.mp4` | Card: Devnet only, on purpose. Test SOL only, mainnet waits for a paid human audit; AI-assisted review; demo timer; not a legal will | Devnet only. Mainnet waits for a paid human audit. | It runs on devnet only. Mainnet waits for a paid human audit. |
+| 19 | 2:13.0 to 2:20.0 | `19-end.mp4` | End card: Heirloom, app and repo addresses, program id, credit to the MLH x Solana microgrant | heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant | Try it on devnet. Built under an MLH and Solana microgrant. Thank you. |
 
 ## Devnet transactions in the film
 
 | Shot | What | Signature |
 |---|---|---|
-| 05 to 07 | initialize + deposit 0.2 SOL (create the vault) | `5yLmm9BES3CioEcWTQKcqa53h5ecHVDHyUy266tq6qHVdHArjfYAKHz7fgi4UhsRocWfEzzXQsNuqMm4Gf3GcvuY` |
-| 09 | heartbeat (check-in) | `5TUwLPwb8NHyz8FcVLL25T9usBr65unQhjpJNrdWKBtRXtAeyCPkVgtG74PT8k3hpXCpK6ZrSWr7AVm6LSVYR5sq` |
-| 11 | claim, Heir A, 60% (first claim, pot frozen) | `59oh1q4GVGNSj9CG6foFg9P8vtrXDRetfd3QrvxxTdtMM6Zw7gKNpHuvqLjXihWzK2FpFFb5a7QXb858qth3TJMs` |
-| 12, 13 | claim, Heir B, 40% (last claim, settles) | `2Gvmq8FXz3GY8oG86KHDBZnU8vu26brqgd8zmn3mqZXdzeJU7FrbGS6KFSmMNqCT5e97XmpEGGQ2N2XBqkFYkPyW` |
-| 14b | close_settled (rent back to the owner) | `diRV7JhYjGAQ2UXERf3yc5WRQUrWatqKXPD223tTV1SiHSyWR1wYoaLpHd6LzxxVB2pdcM3Ao2xkS1A3aWtYQ2m` |
+| 05 to 07 | initialize + deposit 0.2 SOL (create the vault) | `4EWctEyd3u3sKzjqUdjHhW4GiGCaKAZLACB5KvVixKs1EmNTYEMRcXFdC4hJLyuMPcTAGgC5siwE6rFPKdZBLiMa` |
+| 09 | heartbeat (check-in) | `Wa24DSp11yk8iDdAefobhnytET75y4dCUDJg5xveN3jqDMSysJ6qC7TeSjwXiQP3KA1PmhDQg7NUHXbygnJgUvy` |
+| 11 | claim, Heir A, 60% (first claim, pot frozen) | `4Gxuk3bE11FfuPaFZ2LEYsAcQSAzeiePvSo6EoWUzt88CR5W9p8zAJfoEsRiGBHSq65hi8mWAhQxRT1JiFM6XSqc` |
+| 12, 13 | claim, Heir B, 40% (last claim, settles) | `5coUKjmVU1w9WTayxdgvbvi6eDjBWyRGF9Nr3p52dg4wuXPy5PdK6t2JCWBCcFM6x5UTc9pUn86vsWbqoejtXwA1` |
+| 14 | close_settled from the app's owner panel (rent back to the owner) | `2CTVKeA87yVhvRHj2LYLFMW9rdPhpTJq9eSjdSTQsoP4Zt2zLTjhhpTMvQ9sqs5n9esLA61rWSjfJKZjkLtdnpqW` |
 
 Vault PDA `6iooXGZbpj14jzQYkh7gAA9AQrFyFGDnFd1ETayY4Hha`, owner `Cm939XmAn6AaszeKBxm9iRHgg7jtZsg3NMin9Jx3zdnh` (throwaway, devnet).
 All five are on Explorer with `?cluster=devnet`.
@@ -55,15 +56,10 @@ All five are on Explorer with `?cluster=devnet`.
 ## Honesty notes for captions and description
 
 - Devnet only, test SOL. Mainnet is deferred until a paid human audit; shot 18 says so.
-- The security review score (shot 16) is from an AI-assisted review with a Solana auditor checklist, for the devnet scope.
-  It is not a human audit, and the caption says that in the same line.
-- The close in shot 14b was sent with the owner's demo wallet by `devnet.mts close` in this kit, because the live app has
-  no close button yet. The caption says so. If the app gains the button, retake (see README) and shot 14 becomes one in-app clip.
+- Shot 16 states no score. It says what `docs/SECURITY_REVIEW.md` records: an AI-assisted internal review and an independent
+  AI audit found no Critical, High or Medium issues; one Low and the Info items were fixed or documented. It is not a paid
+  human audit, and the caption says so in the same line.
+- The close in shot 14 uses the app's "Close the settled vault" card (commit 3d2a004, deployed 2026-12-16), which calls the
+  program's existing `close_settled` instruction. No program change.
 - The 90-second timer is a demo setting (`MIN_INTERVAL_SECS = 60` in the program); a real vault uses days or months.
 
-## Known issue in this cut
-
-The live app's Claude calls failed during the take (HTTP 401, invalid API key on the Vercel deployment). In shots 05, 08, 09,
-11 and 12 the "Claude" boxes show that error text instead of an explanation, while the captions and voiceover describe the
-intended behavior. Do not publish this cut as is: once the key is fixed, run `node video-kit/record.mjs flow`, then
-`explorer`, then `node video-kit/cut.mjs`, and update the signatures above from `raw/flow.sigs.json`.

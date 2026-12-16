@@ -12,10 +12,9 @@
 1:12.0  11-heir-a-claims.mp4  Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way.
 1:21.0  12-heir-b-settles.mp4  Heir B claims the rest, and the vault settles.
 1:29.0  13-explorer-last-claim.mp4  Every payout is on chain.
-1:34.0  14a-owner-sees-settled.mp4  Every share is paid.
-1:37.0  14b-explorer-close.mp4  The owner then closes the vault, and its rent comes back.
+1:34.0  14-owner-closes.mp4  Finally the owner closes the settled vault, and its rent deposit comes back.
 1:42.0  15-architecture.mp4  Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power.
-1:51.0  16-how-checked.mp4  Thirty-nine tests, a long fuzzing run, and an AI-assisted security review: ten out of ten for devnet. Not a human audit.
+1:51.0  16-how-checked.mp4  Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit.
 2:00.0  17-verified-build.mp4  Anyone can check that devnet runs the public code.
 2:06.0  18-honest-scope.mp4  It runs on devnet only. Mainnet waits for a paid human audit.
 2:13.0  19-end.mp4  Try it on devnet. Built under an MLH and Solana microgrant. Thank you.

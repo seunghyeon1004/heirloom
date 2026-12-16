@@ -65,14 +65,9 @@
   "Every payout is on chain."
  ],
  [
-  "Back to the Owner: the deed reads Settled, both heirs paid",
-  "Back to the owner: the vault is settled, every share paid.",
-  "Every share is paid."
- ],
- [
-  "Solana Explorer: the close_settled transaction, rent back to the owner. Sent with the owner's demo wallet by the kit's script: the app has no close button yet",
-  "The owner's wallet closes the settled vault; its rent goes back. (Sent by script: no app button yet.)",
-  "The owner then closes the vault, and its rent comes back."
+  "Back to the Owner: Close the settled vault card, review with simulation and Claude, Sign and close; the deed returns to No vault yet",
+  "The owner closes the settled vault. Its rent deposit goes back to the owner.",
+  "Finally the owner closes the settled vault, and its rent deposit comes back."
  ],
  [
   "Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life",
@@ -80,9 +75,9 @@
   "Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power."
  ],
  [
-  "Card: 39 tests, 340,000 fuzz cases, verified build hash, security review result",
-  "39 tests. 340,000 fuzz cases. Security review 10/10 for devnet scope: AI-assisted, not a human audit.",
-  "Thirty-nine tests, a long fuzzing run, and an AI-assisted security review: ten out of ten for devnet. Not a human audit."
+  "Card: 39 tests, 340,000 fuzz cases, verified build hash, review result: no Critical, High or Medium findings (AI-assisted internal review and an independent AI audit, not a paid human audit)",
+  "39 tests. 340,000 fuzz cases. AI-assisted review and an independent AI audit: no Critical, High or Medium. Not a human audit.",
+  "Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit."
  ],
  [
   "The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented",

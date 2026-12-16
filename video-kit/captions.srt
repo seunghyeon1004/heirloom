@@ -51,29 +51,25 @@ Heir B claims last. The vault settles.
 Heir B's claim on Solana Explorer.
 
 14
-00:01:34,000 --> 00:01:36,950
-Back to the owner: the vault is settled, every share paid.
+00:01:34,000 --> 00:01:41,950
+The owner closes the settled vault. Its rent deposit goes back to the owner.
 
 15
-00:01:37,000 --> 00:01:41,950
-The owner's wallet closes the settled vault; its rent goes back. (Sent by script: no app button yet.)
-
-16
 00:01:42,000 --> 00:01:50,950
 An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys.
 
-17
+16
 00:01:51,000 --> 00:01:59,950
-39 tests. 340,000 fuzz cases. Security review 10/10 for devnet scope: AI-assisted, not a human audit.
+39 tests. 340,000 fuzz cases. AI-assisted review and an independent AI audit: no Critical, High or Medium. Not a human audit.
 
-18
+17
 00:02:00,000 --> 00:02:05,950
 The devnet program hash equals a reproducible build of the public commit.
 
-19
+18
 00:02:06,000 --> 00:02:12,950
 Devnet only. Mainnet waits for a paid human audit.
 
-20
+19
 00:02:13,000 --> 00:02:19,950
 heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant
