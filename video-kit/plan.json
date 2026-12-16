@@ -1,0 +1,22 @@
+[
+  ["01-problem", "card-problem", ["loaded", -0.5], ["loaded", 7.5], 8],
+  ["02-idea", "card-idea", ["loaded", -0.5], ["loaded", 6.5], 7],
+  ["03-live-app", "flow", ["owner: empty vault", -1.5], ["funded", 1.0], 5],
+  ["04-name-heirs", "flow", ["funded", 1.0], ["create: review opened", 0.3], 6],
+  ["05-simulate-explain-sign", "flow", ["create: review opened", 0.3], ["create: confirmed", 0.6], 10],
+  ["06-vault-sealed", "flow", ["vault sealed, countdown running", 0.5], ["vault sealed, countdown running", 5.5], 5],
+  ["07-explorer-create", "explorer", ["initialize: top", -0.5], ["initialize: detail", 2.5], 6],
+  ["08-checkin-chat", "flow", ["claude nudge", 0], ["claude answered", 3.0], 9],
+  ["09-checkin-signed", "flow", ["check-in: review opened", -0.8], ["timer reset", 0], 8],
+  ["10-timer-runs-out", "flow", ["timer reset", 0], ["unlocked for heirs", 3.0], 8],
+  ["11-heir-a-claims", "flow", ["heir A view", -2.5], ["claiming", 2.0], 9],
+  ["12-heir-b-settles", "flow", ["heir B view", -2.5], ["settled", 3.0], 8],
+  ["13-explorer-last-claim", "explorer", ["claimB: top", -0.5], ["claimB: detail", 2.0], 5],
+  ["14a-owner-sees-settled", "flow", ["owner view settled", -0.5], ["end", 0], 3],
+  ["14b-explorer-close", "explorer", ["closeSettled: top", -0.5], ["closeSettled: detail", 2.0], 5],
+  ["15-architecture", "card-architecture", ["loaded", -0.5], ["loaded", 8.5], 9],
+  ["16-how-checked", "card-checked", ["loaded", -0.5], ["loaded", 8.5], 9],
+  ["17-verified-build", "docs", ["deployment facts", -1.0], ["findings", 1.0], 6],
+  ["18-honest-scope", "card-scope", ["loaded", -0.5], ["loaded", 6.5], 7],
+  ["19-end", "card-end", ["loaded", -0.5], ["loaded", 6.5], 7]
+]

@@ -1,0 +1,102 @@
+[
+ [
+  "Title card: \"Crypto dies with its owner.\" A wallet ledger: 4.20 SOL, private key with the owner (struck out), heirs: no key",
+  "Crypto dies with its owner. The heirs have no key.",
+  "When someone dies holding crypto, the coins stay behind one private key. Their family has no way in."
+ ],
+ [
+  "Title card: Heirloom, a dead-man's switch for SOL, in three steps: lock and name heirs, check in, stop and heirs claim",
+  "Heirloom: check in now and then, or your heirs can claim. A Solana program enforces it.",
+  "Heirloom is a dead-man's switch on Solana. Check in now and then, or your heirs can claim."
+ ],
+ [
+  "The live app on devnet as the Owner: no vault yet, the four demo roles in the top bar",
+  "The live app on Solana devnet. Throwaway test wallets play each role.",
+  "The live app on devnet, with a test wallet per role."
+ ],
+ [
+  "Set-up form: Heir A 60%, Heir B 40%, check in every 90 seconds (demo), 30 s grace, guardian, 0.2 SOL",
+  "The owner names two heirs, 60% and 40%, and a 90-second demo timer.",
+  "The owner names two heirs, sixty and forty percent, and a short demo timer."
+ ],
+ [
+  "Review card: simulation \"would succeed\" with compute units, Claude's plain-words explanation, then Sign and create vault",
+  "Every transaction is simulated, then Claude explains it. Only the owner's signature sends it.",
+  "Before anything is signed, it is simulated and Claude explains it in plain words. Then the owner signs."
+ ],
+ [
+  "The deed: Sealed, countdown running, the heirs ledger and 0.2 SOL in the vault",
+  "Vault created. 0.2 test SOL locked. The countdown runs.",
+  "The vault is live, and the countdown starts."
+ ],
+ [
+  "Solana Explorer: the create transaction, Success, Heirloom program logs",
+  "The same transaction on Solana Explorer (devnet).",
+  "Here is that transaction on Solana Explorer."
+ ],
+ [
+  "Check-in panel: Claude's nudge, the owner replies \"All good, just a busy week.\", Claude answers",
+  "Claude nudges the owner to check in. It has no keys and cannot reset the timer.",
+  "Claude nudges the owner to check in, but it has no keys. It can't reset the timer itself."
+ ],
+ [
+  "Review of the check-in (Moves funds: no), Sign check-in, the countdown jumps back up",
+  "The owner signs a check-in. The timer starts over.",
+  "One signature from the owner, and the timer starts over."
+ ],
+ [
+  "The countdown runs to zero, the status turns to Check-in overdue (grace), then Unlocked for heirs",
+  "The owner goes quiet. Check-in missed, grace period over: unlocked. (Two minutes, sped up about 15x.)",
+  "Now the owner goes quiet. The check-in is missed, the grace period runs out, and the vault unlocks."
+ ],
+ [
+  "Role switch to Heir A: Your share is ready, review with simulation and Claude, Sign and claim; the deed stamps Claiming",
+  "Heir A claims 60%. The first claim freezes the pot, so every share uses the same balance.",
+  "Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way."
+ ],
+ [
+  "Role switch to Heir B: review, Sign and claim; the deed stamps Settled, both heirs Claimed: yes",
+  "Heir B claims last. The vault settles.",
+  "Heir B claims the rest, and the vault settles."
+ ],
+ [
+  "Solana Explorer: Heir B's claim transaction, balance changes",
+  "Heir B's claim on Solana Explorer.",
+  "Every payout is on chain."
+ ],
+ [
+  "Back to the Owner: the deed reads Settled, both heirs paid",
+  "Back to the owner: the vault is settled, every share paid.",
+  "Every share is paid."
+ ],
+ [
+  "Solana Explorer: the close_settled transaction, rent back to the owner. Sent with the owner's demo wallet by the kit's script: the app has no close button yet",
+  "The owner's wallet closes the settled vault; its rent goes back. (Sent by script: no app button yet.)",
+  "The owner then closes the vault, and its rent comes back."
+ ],
+ [
+  "Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life",
+  "An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys.",
+  "Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power."
+ ],
+ [
+  "Card: 39 tests, 340,000 fuzz cases, verified build hash, security review result",
+  "39 tests. 340,000 fuzz cases. Security review 10/10 for devnet scope: AI-assisted, not a human audit.",
+  "Thirty-nine tests, a long fuzzing run, and an AI-assisted security review: ten out of ten for devnet. Not a human audit."
+ ],
+ [
+  "The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented",
+  "The devnet program hash equals a reproducible build of the public commit.",
+  "Anyone can check that devnet runs the public code."
+ ],
+ [
+  "Card: Devnet only, on purpose. Test SOL only, mainnet waits for a paid human audit; AI-assisted review; demo timer; not a legal will",
+  "Devnet only. Mainnet waits for a paid human audit.",
+  "It runs on devnet only. Mainnet waits for a paid human audit."
+ ],
+ [
+  "End card: Heirloom, app and repo addresses, program id, credit to the MLH x Solana microgrant",
+  "heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant",
+  "Try it on devnet. Built under an MLH and Solana microgrant. Thank you."
+ ]
+]

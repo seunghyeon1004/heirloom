@@ -1,0 +1,79 @@
+1
+00:00:00,000 --> 00:00:07,950
+Crypto dies with its owner. The heirs have no key.
+
+2
+00:00:08,000 --> 00:00:14,950
+Heirloom: check in now and then, or your heirs can claim. A Solana program enforces it.
+
+3
+00:00:15,000 --> 00:00:19,950
+The live app on Solana devnet. Throwaway test wallets play each role.
+
+4
+00:00:20,000 --> 00:00:25,950
+The owner names two heirs, 60% and 40%, and a 90-second demo timer.
+
+5
+00:00:26,000 --> 00:00:35,950
+Every transaction is simulated, then Claude explains it. Only the owner's signature sends it.
+
+6
+00:00:36,000 --> 00:00:40,950
+Vault created. 0.2 test SOL locked. The countdown runs.
+
+7
+00:00:41,000 --> 00:00:46,950
+The same transaction on Solana Explorer (devnet).
+
+8
+00:00:47,000 --> 00:00:55,950
+Claude nudges the owner to check in. It has no keys and cannot reset the timer.
+
+9
+00:00:56,000 --> 00:01:03,950
+The owner signs a check-in. The timer starts over.
+
+10
+00:01:04,000 --> 00:01:11,950
+The owner goes quiet. Check-in missed, grace period over: unlocked. (Two minutes, sped up about 15x.)
+
+11
+00:01:12,000 --> 00:01:20,950
+Heir A claims 60%. The first claim freezes the pot, so every share uses the same balance.
+
+12
+00:01:21,000 --> 00:01:28,950
+Heir B claims last. The vault settles.
+
+13
+00:01:29,000 --> 00:01:33,950
+Heir B's claim on Solana Explorer.
+
+14
+00:01:34,000 --> 00:01:36,950
+Back to the owner: the vault is settled, every share paid.
+
+15
+00:01:37,000 --> 00:01:41,950
+The owner's wallet closes the settled vault; its rent goes back. (Sent by script: no app button yet.)
+
+16
+00:01:42,000 --> 00:01:50,950
+An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys.
+
+17
+00:01:51,000 --> 00:01:59,950
+39 tests. 340,000 fuzz cases. Security review 10/10 for devnet scope: AI-assisted, not a human audit.
+
+18
+00:02:00,000 --> 00:02:05,950
+The devnet program hash equals a reproducible build of the public commit.
+
+19
+00:02:06,000 --> 00:02:12,950
+Devnet only. Mainnet waits for a paid human audit.
+
+20
+00:02:13,000 --> 00:02:19,950
+heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant

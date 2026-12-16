@@ -1,0 +1,202 @@
+[
+  {
+    "clip": "01-problem.mp4",
+    "take": "card-problem",
+    "in": 0.28,
+    "out": 8.28,
+    "speed": 1,
+    "starts": 0,
+    "seconds": 8,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "02-idea.mp4",
+    "take": "card-idea",
+    "in": 0.2,
+    "out": 7.2,
+    "speed": 1,
+    "starts": 8,
+    "seconds": 7,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "03-live-app.mp4",
+    "take": "flow",
+    "in": 1.68,
+    "out": 10.53,
+    "speed": 1.77,
+    "starts": 15,
+    "seconds": 5,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "04-name-heirs.mp4",
+    "take": "flow",
+    "in": 10.53,
+    "out": 16.24,
+    "speed": 0.95,
+    "starts": 20,
+    "seconds": 6,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "05-simulate-explain-sign.mp4",
+    "take": "flow",
+    "in": 16.24,
+    "out": 24.46,
+    "speed": 0.82,
+    "starts": 26,
+    "seconds": 9.966667,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "06-vault-sealed.mp4",
+    "take": "flow",
+    "in": 24.54,
+    "out": 29.54,
+    "speed": 1,
+    "starts": 35.97,
+    "seconds": 5,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "07-explorer-create.mp4",
+    "take": "explorer",
+    "in": 3.24,
+    "out": 13.26,
+    "speed": 1.67,
+    "starts": 40.97,
+    "seconds": 6,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "08-checkin-chat.mp4",
+    "take": "flow",
+    "in": 55.57,
+    "out": 65.58,
+    "speed": 1.11,
+    "starts": 46.97,
+    "seconds": 9,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "09-checkin-signed.mp4",
+    "take": "flow",
+    "in": 67.73,
+    "out": 82.86,
+    "speed": 1.89,
+    "starts": 55.97,
+    "seconds": 8,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "10-timer-runs-out.mp4",
+    "take": "flow",
+    "in": 82.86,
+    "out": 200.38,
+    "speed": 14.69,
+    "starts": 63.97,
+    "seconds": 8,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "11-heir-a-claims.mp4",
+    "take": "flow",
+    "in": 199.6,
+    "out": 215.96,
+    "speed": 1.82,
+    "starts": 71.97,
+    "seconds": 9,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "12-heir-b-settles.mp4",
+    "take": "flow",
+    "in": 216.18,
+    "out": 233.04,
+    "speed": 2.11,
+    "starts": 80.97,
+    "seconds": 8,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "13-explorer-last-claim.mp4",
+    "take": "explorer",
+    "in": 31.53,
+    "out": 41.03,
+    "speed": 1.9,
+    "starts": 88.97,
+    "seconds": 5,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "14a-owner-sees-settled.mp4",
+    "take": "flow",
+    "in": 235.26,
+    "out": 241.76,
+    "speed": 2.17,
+    "starts": 93.97,
+    "seconds": 3,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "14b-explorer-close.mp4",
+    "take": "explorer",
+    "in": 45.78,
+    "out": 55.26,
+    "speed": 1.9,
+    "starts": 96.97,
+    "seconds": 5,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "15-architecture.mp4",
+    "take": "card-architecture",
+    "in": 0.31,
+    "out": 9.31,
+    "speed": 1,
+    "starts": 101.97,
+    "seconds": 9,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "16-how-checked.mp4",
+    "take": "card-checked",
+    "in": 0.32,
+    "out": 9.32,
+    "speed": 1,
+    "starts": 110.97,
+    "seconds": 9,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "17-verified-build.mp4",
+    "take": "docs",
+    "in": 0.79,
+    "out": 12.83,
+    "speed": 2.01,
+    "starts": 119.97,
+    "seconds": 6,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "18-honest-scope.mp4",
+    "take": "card-scope",
+    "in": 0.22,
+    "out": 7.22,
+    "speed": 1,
+    "starts": 125.97,
+    "seconds": 7,
+    "size": "1920,1080"
+  },
+  {
+    "clip": "19-end.mp4",
+    "take": "card-end",
+    "in": 0.3,
+    "out": 7.3,
+    "speed": 1,
+    "starts": 132.97,
+    "seconds": 7,
+    "size": "1920,1080"
+  }
+]

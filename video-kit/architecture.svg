@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" font-family="'General Sans', 'Helvetica Neue', Arial, sans-serif">
+  <title>Heirloom architecture</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#2b1d16"/>
+    </marker>
+    <marker id="arrow-soft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8a7a70"/>
+    </marker>
+    <filter id="cast" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="5" dy="5" stdDeviation="6" flood-color="#5a4434" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+  <rect width="1920" height="1080" fill="#f1ebe5"/>
+
+  <text x="120" y="118" font-size="30" font-weight="500" fill="#7a6a60" letter-spacing="2">HOW IT IS BUILT</text>
+  <text x="120" y="178" font-size="54" font-weight="600" fill="#2b1d16" letter-spacing="-1.5">Only a signature moves money. Claude only explains.</text>
+
+  <!-- Browser -->
+  <g filter="url(#cast)">
+    <rect x="120" y="250" width="520" height="430" rx="10" fill="#fdfaf6"/>
+  </g>
+  <text x="156" y="306" font-size="34" font-weight="600" fill="#2b1d16">Browser</text>
+  <text x="156" y="346" font-size="24" fill="#6b5b52">Next.js app, @solana/kit, Codama client</text>
+  <g font-size="24" fill="#2b1d16">
+    <rect x="156" y="380" width="448" height="62" rx="8" fill="#f4ede6"/>
+    <text x="180" y="420">Demo wallets: Owner, Heirs, Guardian</text>
+    <rect x="156" y="456" width="448" height="62" rx="8" fill="#f4ede6"/>
+    <text x="180" y="496">1. Simulate on devnet</text>
+    <rect x="156" y="532" width="448" height="62" rx="8" fill="#f4ede6"/>
+    <text x="180" y="572">2. Claude explains in plain words</text>
+    <rect x="156" y="608" width="448" height="62" rx="8" fill="#2b1d16"/>
+    <text x="180" y="648" fill="#fdfaf6" font-weight="600">3. You sign, then it is sent</text>
+  </g>
+
+  <!-- Server + Claude -->
+  <g filter="url(#cast)">
+    <rect x="740" y="250" width="440" height="250" rx="10" fill="#fdfaf6"/>
+  </g>
+  <text x="776" y="306" font-size="34" font-weight="600" fill="#2b1d16">Server routes</text>
+  <text x="776" y="350" font-size="24" fill="#2b1d16">/api/ai/explain, checkin, guide</text>
+  <text x="776" y="390" font-size="24" fill="#6b5b52">Reads the vault from chain itself,</text>
+  <text x="776" y="424" font-size="24" fill="#6b5b52">so the page cannot feed false facts.</text>
+  <text x="776" y="470" font-size="24" fill="#b3503a" font-weight="600">No keys. Cannot sign.</text>
+
+  <g filter="url(#cast)">
+    <rect x="740" y="560" width="440" height="120" rx="10" fill="#fdfaf6"/>
+  </g>
+  <text x="776" y="612" font-size="30" font-weight="600" fill="#2b1d16">Claude</text>
+  <text x="776" y="652" font-size="24" fill="#6b5b52">explains, nudges, drafts the guide</text>
+
+  <!-- Solana -->
+  <g filter="url(#cast)">
+    <rect x="1280" y="250" width="520" height="430" rx="10" fill="#2b1d16"/>
+  </g>
+  <text x="1316" y="306" font-size="34" font-weight="600" fill="#fdfaf6">Solana devnet</text>
+  <text x="1316" y="346" font-size="24" fill="#d8c9bd">Heirloom program, Anchor 1.2.1</text>
+  <text x="1316" y="380" font-size="20" fill="#d8c9bd" font-family="'Geist Mono', Menlo, monospace">2GvFQtnM...2aYKJRneZiWbQbKv</text>
+  <rect x="1316" y="410" width="448" height="240" rx="8" fill="#3a2a21"/>
+  <text x="1340" y="452" font-size="26" font-weight="600" fill="#f08060">Vault PDA</text>
+  <text x="1340" y="488" font-size="20" fill="#d8c9bd" font-family="'Geist Mono', Menlo, monospace">seeds = ["vault", owner]</text>
+  <text x="1340" y="530" font-size="22" fill="#fdfaf6">heirs and shares (up to 5)</text>
+  <text x="1340" y="566" font-size="22" fill="#fdfaf6">check-in interval and grace</text>
+  <text x="1340" y="602" font-size="22" fill="#fdfaf6">last check-in, claimed bitmap</text>
+  <text x="1340" y="638" font-size="22" fill="#fdfaf6">the SOL itself, above rent</text>
+
+  <!-- arrows -->
+  <path d="M640 640 C 900 760, 1080 760, 1276 640" fill="none" stroke="#2b1d16" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="958" y="760" font-size="24" text-anchor="middle" fill="#2b1d16" font-weight="600">signed transaction</text>
+  <path d="M640 520 L 736 400" fill="none" stroke="#8a7a70" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrow-soft)"/>
+  <path d="M960 500 L 960 556" fill="none" stroke="#8a7a70" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrow-soft)"/>
+  <path d="M1180 340 L 1276 340" fill="none" stroke="#8a7a70" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrow-soft)"/>
+  <text x="1228" y="326" font-size="20" text-anchor="middle" fill="#6b5b52">reads</text>
+
+  <!-- lifecycle -->
+  <text x="120" y="858" font-size="26" font-weight="500" fill="#7a6a60" letter-spacing="2">VAULT LIFE</text>
+  <g font-size="26" font-weight="600">
+    <rect x="120" y="884" width="300" height="78" rx="39" fill="#fdfaf6" stroke="#2b1d16" stroke-width="2"/>
+    <text x="270" y="932" text-anchor="middle" fill="#2b1d16">Active</text>
+    <rect x="560" y="884" width="300" height="78" rx="39" fill="#fdfaf6" stroke="#2b1d16" stroke-width="2"/>
+    <text x="710" y="932" text-anchor="middle" fill="#2b1d16">Claiming</text>
+    <rect x="1000" y="884" width="300" height="78" rx="39" fill="#fdfaf6" stroke="#2b1d16" stroke-width="2"/>
+    <text x="1150" y="932" text-anchor="middle" fill="#2b1d16">Settled</text>
+    <rect x="1440" y="884" width="360" height="78" rx="39" fill="#2b1d16"/>
+    <text x="1620" y="932" text-anchor="middle" fill="#fdfaf6">Closed, rent to owner</text>
+  </g>
+  <g fill="none" stroke="#2b1d16" stroke-width="3">
+    <path d="M424 923 L 554 923" marker-end="url(#arrow)"/>
+    <path d="M864 923 L 994 923" marker-end="url(#arrow)"/>
+    <path d="M1304 923 L 1434 923" marker-end="url(#arrow)"/>
+  </g>
+  <g font-size="20" fill="#6b5b52" text-anchor="middle">
+    <text x="489" y="846">first claim</text>
+    <text x="489" y="870">freezes the pot</text>
+    <text x="929" y="870">last heir claims</text>
+    <text x="1369" y="870">close_settled</text>
+  </g>
+  <g font-size="20" fill="#6b5b52">
+    <text x="124" y="1004">owner checks in: timer restarts</text>
+    <text x="124" y="1032">guardian may delay, never move funds</text>
+    <text x="1460" y="1004">vault account gone, PDA free</text>
+  </g>
+</svg>

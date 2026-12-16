@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"><style>
+.ledger { position: absolute; right: 150px; top: 50%; transform: translateY(-50%); width: 560px; padding: 44px 48px; }
+.ledger .row { display: flex; justify-content: space-between; font-size: 32px; padding: 18px 0; border-bottom: 1px solid #e3d9d0; }
+.ledger .row:last-child { border: 0; }
+.ledger .k { color: var(--muted); } .ledger .v { font-weight: 600; }
+.ledger .gone { color: var(--rust); }
+.strike { position: relative; } .strike::after { content: ''; position: absolute; left: -6px; right: -6px; top: 52%; height: 4px; background: var(--rust); transform: scaleX(0); transform-origin: left; animation: strike .6s 3.4s ease-out forwards; }
+@keyframes strike { to { transform: scaleX(1); } }
+</style></head><body><div class="frame">
+  <div class="kicker in d1">The problem</div>
+  <h1 class="in d1" style="max-width:1000px">Crypto dies with its owner.</h1>
+  <p class="lead in d2" style="max-width:960px">One private key controls the coins. When the owner is gone, the heirs have no key, and nobody can reset it.</p>
+  <div class="ledger sheet in d3">
+    <div class="row"><span class="k">Wallet</span><span class="v mono">4.20 SOL</span></div>
+    <div class="row"><span class="k">Private key</span><span class="v strike">with the owner</span></div>
+    <div class="row"><span class="k">Heirs</span><span class="v gone">no key</span></div>
+    <div class="row"><span class="k">Recovery</span><span class="v gone">none</span></div>
+  </div>
+</div></body></html>

@@ -12,3 +12,7 @@ test-ledger
 !.env.example
 *.pem
 id.json
+
+# demo video kit: raw takes, throwaway demo keys, local tools
+video-kit/raw/
+video-kit/node_modules/

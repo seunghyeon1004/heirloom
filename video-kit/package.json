@@ -1,0 +1,7 @@
+{
+  "name": "heirloom-video-kit",
+  "private": true,
+  "type": "module",
+  "description": "Records and cuts the page-only clips for the Heirloom demo video.",
+  "devDependencies": { "playwright": "1.66.0" }
+}
