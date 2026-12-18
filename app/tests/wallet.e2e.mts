@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { createClient, createKeyPairSignerFromPrivateKeyBytes, type Address } from '@solana/kit';
+import { createClient, createKeyPairSignerFromPrivateKeyBytes, getAddressEncoder, type Address } from '@solana/kit';
 import { surfpool } from '@solana/surfpool/kit';
 import { chromium, type Browser, type Page } from 'playwright';
 import { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus, fetchVault } from '../src/lib/heirloom';
@@ -32,13 +32,27 @@ client.surfnet.deploy({
 });
 const rpcUrl = client.surfnet.rpcUrl;
 
+// A throwaway relay fee payer for the e-mail check-in page, in memory only, funded on the surfnet.
+const relaySeed = crypto.getRandomValues(new Uint8Array(32));
+const relaySigner = await createKeyPairSignerFromPrivateKeyBytes(relaySeed);
+const relaySecret = JSON.stringify([...relaySeed, ...getAddressEncoder().encode(relaySigner.address)]);
+client.surfnet.fundSol(relaySigner.address, 2 * 1_000_000_000);
+
 let next: ChildProcess | null = null;
 let browser: Browser;
 
 before(async () => {
   next = spawn(path.join(APP_DIR, 'node_modules/.bin/next'), ['dev', '-H', '127.0.0.1', '-p', String(PORT)], {
     cwd: APP_DIR,
-    env: { ...process.env, NEXT_PUBLIC_RPC_URL: rpcUrl, RPC_URL: rpcUrl, NEXT_PUBLIC_CLUSTER_LABEL: 'localnet', NEXT_TELEMETRY_DISABLED: '1' },
+    env: {
+      ...process.env,
+      NEXT_PUBLIC_RPC_URL: rpcUrl,
+      RPC_URL: rpcUrl,
+      NEXT_PUBLIC_CLUSTER_LABEL: 'localnet',
+      NEXT_TELEMETRY_DISABLED: '1',
+      RELAY_FEE_PAYER_SECRET_KEY: relaySecret,
+      RELAY_DEV_LINKS: '1',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';
@@ -247,6 +261,55 @@ test('a wallet that only offers signAndSendTransaction can create and cancel', a
     const reqs = heirloomRequests(wallet);
     assert.equal(reqs.length, 2);
     assert.ok(reqs.every((r) => r.feature === 'solana:signAndSendTransaction'));
+  } finally {
+    await close();
+  }
+});
+
+test('the e-mail check-in link: the wallet signs the heartbeat, the relay pays the fee', async () => {
+  const personas = await makePersonas();
+  const { page, wallet, close } = await openApp('signTransaction', personas);
+  try {
+    await connect(page, wallet);
+    await page.getByRole('button', { name: 'Review with Claude' }).click();
+    await signReview(page, 'Sign and create vault', 'Vault created');
+    const before = Number((await vault(wallet.address))!.data.lastHeartbeat);
+    client.surfnet.timeTravelToTimestamp((before + 40) * 1000);
+
+    // What the reminder e-mail job would do: mint a one-time link bound to this owner.
+    const res = await fetch(`${BASE}/api/relay/dev-link`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner: wallet.address }),
+    });
+    assert.equal(res.status, 200);
+    const { path: linkPath } = (await res.json()) as { path: string };
+
+    const sol0 = (await client.rpc.getBalance(wallet.address).send()).value;
+    const relay0 = (await client.rpc.getBalance(relaySigner.address).send()).value;
+    await page.goto(BASE + linkPath);
+    await page.getByText('Check in to your Heirloom vault').waitFor();
+    const sign = page.getByRole('button', { name: 'Sign check-in' });
+    const useWallet = page.getByRole('button', { name: 'Use my wallet' });
+    await sign.or(useWallet).or(page.locator('.error')).first().waitFor();
+    if (await page.locator('.error').isVisible()) throw new Error(await page.locator('main').innerText());
+    if (!(await sign.isVisible())) {
+      await page.getByRole('button', { name: 'Use my wallet' }).click();
+      await page.getByRole('button', { name: wallet.name }).click();
+    }
+    await page.getByRole('button', { name: 'Sign check-in' }).click();
+    await page.getByText('Checked in. The timer starts over from now.').waitFor();
+
+    assert.ok(Number((await vault(wallet.address))!.data.lastHeartbeat) >= before + 40, 'timer moved');
+    assert.equal((await client.rpc.getBalance(wallet.address).send()).value, sol0, 'the owner paid nothing');
+    assert.equal(relay0 - (await client.rpc.getBalance(relaySigner.address).send()).value, 10_000n, 'the relay paid the fee');
+    const last = heirloomRequests(wallet).at(-1)!;
+    assert.equal(last.feature, 'solana:signTransaction');
+    assert.equal(last.accountKeys[0], relaySigner.address, 'fee payer is the relay, not the wallet');
+
+    // The same link again: refused.
+    await page.reload();
+    await page.getByText('This check-in link was already used.').waitFor();
   } finally {
     await close();
   }
