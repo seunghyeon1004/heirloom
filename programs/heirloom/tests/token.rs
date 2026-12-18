@@ -1048,3 +1048,211 @@ fn audit_f8_the_sweep_opens_one_window_after_the_first_sol_claim_and_tokens_keep
     env.send(env.sol_sweep_ix(&[a.pubkey()]), &s).unwrap();
     assert_eq!(env.vault().status, VaultStatus::Settled);
 }
+
+// ======================= auditor A, round 2 =======================
+
+impl Env {
+    fn claim_paid_ix(&self, heir: &Pubkey, payer: &Pubkey, recipient: &Pubkey) -> Instruction {
+        let mut ix = self.token_claim_ix(heir, recipient);
+        ix.accounts[1] = anchor_lang::prelude::AccountMeta::new(*payer, true);
+        ix
+    }
+    fn k(&self, which: u8) -> Keypair {
+        match which {
+            0 => self.owner.insecure_clone(),
+            1 => self.heir_a.insecure_clone(),
+            2 => self.heir_b.insecure_clone(),
+            _ => self.stranger.insecure_clone(),
+        }
+    }
+}
+
+fn short(r: &Result<(), String>) -> String {
+    match r {
+        Ok(()) => "ok".into(),
+        Err(e) => {
+            let code = e.split_whitespace().next().unwrap_or("").to_string();
+            let named = e.lines().find(|l| l.contains("Error Code:")).map(|l| l.split("Error Code: ").nth(1).unwrap_or("").split('.').next().unwrap_or("").to_string());
+            named.unwrap_or(code)
+        }
+    }
+}
+
+/// M-1: USDC sent straight to the vault ATA (no record). Heirs claim it (stranger pays the
+/// record rent), close_settled waits for the record, then everything closes.
+#[test]
+fn r2_m1_direct_transfer_is_claimable_by_heirs() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let (vault, va) = (env.vault_key(), env.vault_ata());
+    env.write_token(va, &USDC_MINT, &vault, 50 * USDC, false);
+    env.unlock();
+    let (ra, rb) = env.heir_atas();
+    let (a, b, s) = (env.k(1), env.k(2), env.k(3));
+    let r1 = env.send_many(&[env.claim_paid_ix(&a.pubkey(), &s.pubkey(), &ra)], &[&s, &a]);
+    let r2 = env.send(env.token_claim_ix(&b.pubkey(), &rb), &b);
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    let cs1 = env.send(env.close_settled_ix(), &s);
+    let ct = env.send(env.close_token_ix(&s.pubkey()), &s);
+    let cs2 = env.send(env.close_settled_ix(), &s);
+    println!("R2-M1 claimA(stranger pays) {} claimB {} | A {} B {} | close_settled before close_token {} | close_token {} | close_settled {}",
+        short(&r1), short(&r2), env.token_balance(&ra), env.token_balance(&rb), short(&cs1), short(&ct), short(&cs2));
+    assert_eq!(env.token_balance(&ra) + env.token_balance(&rb), 50 * USDC);
+    assert!(cs2.is_ok());
+}
+
+/// M-1 / dust on cancel: a stranger's 1 micro-USDC blocks a bare cancel, but close_token_vault
+/// + cancel in one transaction works (record never existed).
+#[test]
+fn r2_m1_dust_cannot_block_cancel() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let (vault, va) = (env.vault_key(), env.vault_ata());
+    env.write_token(va, &USDC_MINT, &vault, 1, false);
+    let o = env.k(0);
+    let bare = env.send(env.cancel_ix(), &o);
+    let both = env.send_many(&[env.close_token_ix(&o.pubkey()), env.cancel_ix()], &[&o]);
+    println!("R2-M1b bare cancel {} | close_token+cancel one tx {} | vault gone {}", short(&bare), short(&both), env.lamports(&vault) == 0);
+    assert!(bare.is_err() && both.is_ok());
+}
+
+/// M-2: a sweep share that cannot be paid stays pending for the heir; nobody can divert it.
+#[test]
+fn r2_m2_unpaid_sweep_share_stays_pending_for_the_heir() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let (a, s) = (env.k(1), env.k(3));
+    let other = Pubkey::new_unique();
+    env.write_token(other, &USDC_MINT, &a.pubkey(), 0, false);
+    env.send(env.token_claim_ix(&a.pubkey(), &other), &a).unwrap();
+    env.advance(WINDOW);
+    let a_ata = ata(&a.pubkey(), &USDC_MINT);
+    let sw = env.send(env.token_sweep_ix(&[a_ata]), &s);
+    let pend = env.tvault().unwrap().pending[0];
+    let sw2 = env.send(env.token_sweep_ix(&[a_ata]), &s);
+    let ct = env.send(env.close_token_ix(&s.pubkey()), &s);
+    env.advance(10 * WINDOW);
+    let ct10 = env.send(env.close_token_ix(&s.pubkey()), &s);
+    env.fund_usdc(&a.pubkey(), 0);
+    let c = env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a);
+    let again = env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a);
+    let st = env.tvault().unwrap().status;
+    println!("R2-M2 sweep {} pending[A]={} | 2nd sweep {} | stranger close {} | close after 10y {} | A claims pending {} -> A ATA {} | again {} | status {:?}",
+        short(&sw), pend, short(&sw2), short(&ct), short(&ct10), short(&c), env.token_balance(&a_ata), short(&again), st);
+    assert_eq!(env.token_balance(&a_ata), pend);
+    assert_eq!(st, VaultStatus::Settled);
+}
+
+/// Other auditor: sweeps with no claim of that asset are refused (nothing goes to the owner).
+#[test]
+fn r2_no_claim_sweeps_are_refused() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let (a, s) = (env.k(1), env.k(3));
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.advance(3 * WINDOW);
+    let ts = env.send(env.token_sweep_ix(&[]), &s);
+    let ct = env.send(env.close_token_ix(&s.pubkey()), &s);
+    let mut e2 = Env::with_tokens();
+    e2.unlock();
+    let (ra, _) = e2.heir_atas();
+    let a2 = e2.k(1);
+    e2.send(e2.token_claim_ix(&a2.pubkey(), &ra), &a2).unwrap();
+    e2.advance(3 * WINDOW);
+    let ss = e2.send(e2.sol_sweep_ix(&[]), &e2.k(3));
+    println!("R2-NC token sweep with no token claim {} | close_token then {} | SOL sweep with no SOL claim {}", short(&ts), short(&ct), short(&ss));
+    assert!(ts.is_err() && ct.is_err() && ss.is_err());
+}
+
+/// Other auditor: an empty token vault no longer holds up close_settled.
+#[test]
+fn r2_empty_token_vault_closable_once_not_active() {
+    let mut env = Env::with_tokens();
+    let o = env.k(0);
+    let oata = ata(&o.pubkey(), &USDC_MINT);
+    env.send(env.token_withdraw_ix(&o.pubkey(), &oata, 101 * USDC), &o).unwrap();
+    env.unlock();
+    let (a, b, s) = (env.k(1), env.k(2), env.k(3));
+    let early = env.send(env.close_token_ix(&s.pubkey()), &s);
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    let cs1 = env.send(env.close_settled_ix(), &s);
+    let ct = env.send(env.close_token_ix(&s.pubkey()), &s);
+    let cs2 = env.send(env.close_settled_ix(), &s);
+    println!("R2-EV stranger close while Active {} | close_settled {} | stranger close_token {} | close_settled {}", short(&early), short(&cs1), short(&ct), short(&cs2));
+    assert!(early.is_err() && cs2.is_ok());
+}
+
+/// F8: tokens claimed at t0, first SOL claim years later; SOL sweep waits a full window from it.
+#[test]
+fn r2_f8_sol_window_from_first_sol_claim() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let (ra, rb) = env.heir_atas();
+    let (a, b, s) = (env.k(1), env.k(2), env.k(3));
+    env.send(env.token_claim_ix(&a.pubkey(), &ra), &a).unwrap();
+    env.send(env.token_claim_ix(&b.pubkey(), &rb), &b).unwrap();
+    env.advance(2 * WINDOW);
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    let t1 = env.vault().paused_until;
+    let now_sweep = env.send(env.sol_sweep_ix(&[a.pubkey()]), &s);
+    env.advance(WINDOW - 1);
+    let early = env.send(env.sol_sweep_ix(&[a.pubkey()]), &s);
+    let b_sol = env.send(env.sol_claim_ix(&b.pubkey()), &b);
+    let t1b = env.vault().paused_until;
+    println!("R2-F8 sweep right after first SOL claim {} | at t1+window-1 {} | B still claims SOL {} | window clock moved by 2nd claim {}", short(&now_sweep), short(&early), short(&b_sol), t1 != t1b);
+    assert!(now_sweep.is_err() && early.is_err() && b_sol.is_ok() && t1 == t1b);
+}
+
+/// Dust after settlement holds up close_settled until heirs re-claim (accepted trade-off); a
+/// recreated record also lets heirs claim again, but only the new tokens.
+#[test]
+fn r2_dust_after_settle_holds_close_settled() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let (ra, rb) = env.heir_atas();
+    let (a, b, s) = (env.k(1), env.k(2), env.k(3));
+    for k in [&a, &b] {
+        let r = if k.pubkey() == a.pubkey() { ra } else { rb };
+        env.send(env.token_claim_ix(&k.pubkey(), &r), k).unwrap();
+        env.send(env.sol_claim_ix(&k.pubkey()), k).unwrap();
+    }
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    let (vault, va) = (env.vault_key(), env.vault_ata());
+    env.write_token(va, &USDC_MINT, &vault, 1, false); // stranger recreates ATA + sends 1 micro
+    let cs = env.send(env.close_settled_ix(), &s);
+    let ct = env.send(env.close_token_ix(&s.pubkey()), &s);
+    let (ba, bb) = (env.token_balance(&ra), env.token_balance(&rb));
+    let c1 = env.send(env.token_claim_ix(&a.pubkey(), &ra), &a);
+    let c2 = env.send(env.token_claim_ix(&b.pubkey(), &rb), &b);
+    let ct2 = env.send(env.close_token_ix(&s.pubkey()), &s);
+    let cs2 = env.send(env.close_settled_ix(), &s);
+    println!("R2-DUST close_settled {} | stranger close_token {} | reclaim A {} (+{}) B {} (+{}) | close_token {} | close_settled {}",
+        short(&cs), short(&ct), short(&c1), env.token_balance(&ra) - ba, short(&c2), env.token_balance(&rb) - bb, short(&ct2), short(&cs2));
+    assert!(cs.is_err() && ct.is_err() && cs2.is_ok());
+}
+
+/// Substitution: another vault's record, a stranger posing as heir with a payer.
+#[test]
+fn r2_substitution_refused() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let (ra, _) = env.heir_atas();
+    let s = env.k(3);
+    let not_heir = env.send(env.token_claim_ix(&s.pubkey(), &ra), &s);
+    // close_token_vault with a token_vault slot that is not this vault's PDA
+    let mut ix = env.close_token_ix(&s.pubkey());
+    ix.accounts[4] = anchor_lang::prelude::AccountMeta::new(tvault_pda(&Pubkey::new_unique(), &USDC_MINT), false);
+    let wrong_tv = env.send(ix, &s);
+    // token_claim against a vault_token that is not the vault ATA
+    let fake = Pubkey::new_unique();
+    let v = env.vault_key();
+    env.write_token(fake, &USDC_MINT, &v, 5 * USDC, false);
+    let a = env.k(1);
+    let mut ix = env.token_claim_ix(&a.pubkey(), &ra);
+    ix.accounts[5] = anchor_lang::prelude::AccountMeta::new(fake, false);
+    let wrong_ata = env.send(ix, &a);
+    println!("R2-SUB stranger as heir {} | foreign token_vault in close {} | non-ATA vault_token in claim {}", short(&not_heir), short(&wrong_tv), short(&wrong_ata));
+    assert!(not_heir.is_err() && wrong_tv.is_err() && wrong_ata.is_err());
+}
