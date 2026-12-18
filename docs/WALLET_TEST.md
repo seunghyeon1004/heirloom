@@ -43,6 +43,9 @@ delete `app/.phantom-check/`. "Add test SOL" works locally only if `app/.env.loc
      faucet key is configured).
    You need about 0.15 SOL. The demo heirs also need a little for fees: switch to **Heir A**
    and **Heir B** and click **Add test SOL** for each, or send them 0.01 SOL from Phantom.
+4. Get devnet USDC into the same Phantom address: https://faucet.circle.com, choose **USDC**
+   and **Solana Devnet**, paste the address. Phantom shows it under the token list (in
+   Testnet Mode). 5 USDC is enough.
 
 ## Owner path (5 minutes)
 
@@ -55,6 +58,9 @@ delete `app/.phantom-check/`. "Add test SOL" works locally only if `app/.env.loc
 | 5 | Click **Sign and create vault**. | A Phantom popup. It should show about 0.05 SOL leaving plus a small rent and fee, on **devnet**. Approve. A toast "Vault created" with an Explorer link. |
 | 6 | In **Funds**, set the amount to `0.01`, click **Deposit**, then **Sign deposit**, approve in Phantom. | Toast "Done". "Balance in vault" goes up by 0.01. |
 | 7 | Click **Withdraw**, then **Sign withdrawal**, approve. | Toast "Done". The balance goes back down. |
+| U1 | Scroll to the **USDC** sheet. | "In your wallet" shows the USDC from the Circle faucet. If the sheet says "USDC arrives with the next program upgrade", the link is running against today's program: note it and skip every U row. |
+| U2 | Set **Amount in USDC** to `4`, click **Deposit USDC**, then **Sign USDC deposit**, approve in Phantom. | Phantom shows 4 USDC leaving, on devnet. Toast "Done". "In the vault" reads 4 USDC. |
+| U3 | Set the amount to `1`, click **Withdraw USDC**, then **Sign USDC withdrawal**, approve. | Toast "Done". "In the vault" reads 3 USDC, "In your wallet" goes up by 1. |
 | 8 | In **Check-in**, click **Sign check-in**, then **Sign check-in** in the review card, approve. | Toast "Checked in". The countdown restarts from about 2:00. |
 | 9 | (Needs the Claude key.) In **Handoff guide**, type a sentence, click **Draft guide with Claude**, then **Seal hash on-chain**, then **Sign and seal guide**, approve. | Toast "Guide sealed". "Handoff guide hash" shows a hex value. Skip this row if Claude is not configured, and note it. |
 
@@ -64,8 +70,9 @@ delete `app/.phantom-check/`. "Add test SOL" works locally only if `app/.env.loc
 |---|---------|----------------|
 | 10 | Wait until the countdown reaches zero (about 2 minutes after the last owner action). | Status "Unlocked for heirs". |
 | 11 | Click **Heir A**, then **My wallet's vault**. Click **Review claim with Claude**, then **Sign and claim**. | No Phantom popup (the demo key signs). Toast "Share claimed". |
-| 12 | Same for **Heir B**. | Status "Closed" and a "Settled" seal. |
-| 13 | Click **My wallet**. Click **Review close with Claude**, then **Sign and close**, approve in Phantom. | Toast "Vault closed". The deed says "No vault yet". Phantom's balance goes up by the rent deposit (about 0.0035 SOL). |
+| U4 | Still as **Heir A**: the sheet below says "Your USDC share is ready, You can claim 1.8 USDC, your 60% share". Click **Review USDC claim with Claude**, then **Sign and claim USDC**. | No Phantom popup (the demo key signs and pays). Toast "USDC claimed". The sheet says "You have claimed your USDC". |
+| 12 | Same for **Heir B**: the SOL claim, then the USDC claim (1.2 USDC, "everything left, as the last heir to claim"). | Status "Closed" and a "Settled" seal. |
+| 13 | Click **My wallet**. Click **Review close with Claude**. The review card's Program row says "close_token_vault, then close_settled". Click **Sign and close**, approve in Phantom. | Toast "Vault closed". The deed says "No vault yet". Phantom's balance goes up by the rent deposit (about 0.0035 SOL) plus the two USDC accounts' rent. |
 
 ## Optional: the wallet as heir and guardian (3 minutes)
 
@@ -106,6 +113,7 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
   malicious-site warning). Copy it word for word.
 - Whether Phantom's popup ever says mainnet. It must say devnet.
 - Whether any step needed a second click or a page reload.
+- For the U rows: what Phantom shows for the USDC transfers (token name, amount, any warning).
 
 ## Result
 

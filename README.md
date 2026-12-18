@@ -124,11 +124,13 @@ solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiW
 cd app && npx tsx scripts/devnet-scenario.mts <payer.json>
 
 # end-to-end test through the generated Kit client on an embedded Surfpool surfnet,
-# plus the e-mail check-in relay's abuse tests (docs/RELAY.md)
+# plus the e-mail check-in relay's abuse tests (docs/RELAY.md) and the app's USDC helpers
+# (deposit, withdraw, a two-heir split, a pending amount collected later, close-out with dust)
 cd app && npm install && npm run test:surfpool
 
 # the real-wallet path: next dev + Playwright's bundled Chromium + a Wallet Standard test wallet,
-# signing every instruction the app exposes (owner, heir and guardian roles) and the relayed check-in on a surfnet
+# signing every instruction the app exposes (owner, heir and guardian roles, USDC included) and the relayed
+# check-in on a surfnet; USDC_SHOTS_DIR=<dir> also saves the USDC sheets (docs/screenshots/usdc-*.png)
 npm run test:wallet
 
 # local fallback for the Phantom checklist (docs/WALLET_TEST.md; a preview link comes first):
@@ -171,7 +173,7 @@ Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vau
 - Devnet prototype, with no audit. Do not use it with real funds.
 - Liveness is a heuristic. A missed check-in does not prove death, and the grace period, guardian pause and owner's power to revive (any owner action before the first claim) exist to limit false unlocks. The flip side is that an owner who can still sign can always stop the inheritance before the first claim.
 - The e-mail check-in relay (fee payer only, `docs/RELAY.md`) is built and tested on branch `grant-scope`, but it is off: it needs a mail API account, a funded devnet fee-payer key and a shared KV store, none of which exist yet.
-- The deployed program holds native SOL only. USDC (one allowlisted mint, devnet USDC, classic SPL Token) is built and tested on branch `grant-scope` but not deployed, and the app has no USDC screens yet. Circle's freeze authority over USDC is an accepted risk: see `docs/USDC_DECISION.md`. The token code had internal AI-assisted review only (12/18: no Critical or High; the Medium and Low findings are fixed with regression tests; including F8 on the SOL side).  The independent audit did not cover it, and there is no paid human audit.
+- The deployed program holds native SOL only. USDC (one allowlisted mint, devnet USDC, classic SPL Token) is built and tested on branch `grant-scope` but not deployed, and the app's USDC screens (owner deposit and withdraw, heir claim and collect, close-out) switch on only when the program they talk to has the token instructions; against today's devnet program they say "USDC arrives with the next program upgrade". Circle's freeze authority over USDC is an accepted risk: see `docs/USDC_DECISION.md`. The token code had internal AI-assisted review only (12/18: no Critical or High; the Medium and Low findings are fixed with regression tests; including F8 on the SOL side).  The independent audit did not cover it, and there is no paid human audit.
 - One vault per owner (the PDA is keyed by the owner). A settled vault can be closed with `close_settled` to return its rent and free the PDA.
 - `MIN_INTERVAL_SECS = 60` and a zero grace period are allowed so the demo can unlock in a minute. That is a mainnet blocker: a production build needs a floor of days (for example 7 days interval, non-zero grace).
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.
