@@ -70,6 +70,14 @@ pub struct TokenVault {
     pub claim_snapshot: u64,
     pub claimed_total: u64,
     pub bump: u8,
+    /// Time of the first token claim on this record; the token sweep opens one claim window
+    /// after it (never earlier than the vault's own deadline, since claims need the unlock).
+    pub first_claim_at: i64,
+    /// Set by `token_sweep_unclaimed`; it runs once.
+    pub swept: bool,
+    /// Amount the sweep owed heir i but could not deliver (ATA missing, frozen or not theirs).
+    /// The heir takes it with `token_claim`. The token vault settles when all are zero.
+    pub pending: [u64; MAX_HEIRS as usize],
 }
 
 impl Vault {
@@ -285,6 +293,7 @@ pub struct TokenUnclaimedSwept {
     pub vault: Pubkey,
     pub mint: Pubkey,
     pub amount: u64,
+    /// Owed to payees the sweep could not pay; kept for them in `pending`.
     pub undelivered: u64,
     pub forfeited_bitmap: u8,
 }

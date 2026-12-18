@@ -111,6 +111,8 @@ enum Op {
     /// true: the owner closes, false: a stranger
     TClose(bool),
     TStray(u64),
+    /// The owner withdraws the whole token balance (leaves an empty token vault behind).
+    TWithdrawAll,
 }
 
 #[derive(Debug, Clone)]
@@ -224,6 +226,13 @@ struct World {
     /// Exact token balance the vault's ATA must hold once the token vault left Active.
     t_left: Option<u64>,
     t_total: u64,
+    /// What the token sweep owed each heir but could not deliver (the model's copy).
+    t_pending: Vec<u64>,
+    /// Time of the first token claim on the current token vault record.
+    t_first: Option<i64>,
+    /// Tokens that arrived after the token vault settled: the only tokens the owner may
+    /// receive once the vault is no longer Active.
+    t_after_settle: u64,
 }
 
 impl World {
@@ -253,6 +262,9 @@ impl World {
             t_paid: vec![0; s.n_heirs],
             t_left: None,
             t_total: s.owner_usdc + PAYER_USDC,
+            t_pending: vec![0; s.n_heirs],
+            t_first: None,
+            t_after_settle: 0,
         };
         for k in [w.payer.pubkey(), w.bank, w.owner.pubkey(), w.relay.pubkey(), w.guardian.pubkey(), w.stranger.pubkey()] {
             w.svm.airdrop(&k, 1_000 * SOL).unwrap();
@@ -406,12 +418,14 @@ impl World {
             &heirloom::instruction::TokenClaim {}.data(),
             heirloom::accounts::TokenClaim {
                 heir: *heir,
+                payer: self.payer.pubkey(),
                 vault,
                 mint: USDC_MINT,
                 token_vault: tvault_pda(&vault),
                 vault_token: ata(&vault),
                 recipient_token: *to,
                 token_program: spl_token::ID,
+                system_program: system_program::ID,
             }
             .to_account_metas(None),
         )
@@ -480,6 +494,39 @@ impl World {
         all.extend(signers.iter().copied().filter(|k| k.pubkey() != self.payer.pubkey()));
         let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &all).map_err(|e| e.to_string())?;
         self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+
+    fn send_many(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let bh = self.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(ixs, Some(&self.payer.pubkey()), &bh);
+        let mut all: Vec<&Keypair> = vec![&self.payer];
+        all.extend(signers.iter().copied().filter(|k| k.pubkey() != self.payer.pubkey()));
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &all).map_err(|e| e.to_string())?;
+        self.svm.send_transaction(tx).map(|_| ()).map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+
+    fn cancel_ix(&self) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Cancel {}.data(),
+            heirloom::accounts::Cancel {
+                owner: self.owner.pubkey(),
+                vault: self.vault_key(),
+                token_vault: tvault_pda(&self.vault_key()),
+                vault_token: self.vault_ata(),
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    /// Reset the token model when the token vault record is closed.
+    fn token_record_closed(&mut self) {
+        self.t_left = None;
+        self.t_first = None;
+        self.t_after_settle = 0;
+        self.t_paid.iter_mut().for_each(|x| *x = 0);
+        self.t_pending.iter_mut().for_each(|x| *x = 0);
     }
 
     fn vault_key(&self) -> Pubkey {
@@ -575,6 +622,7 @@ impl World {
                 vault: self.vault_key(),
                 owner: self.owner.pubkey(),
                 token_vault: tvault_pda(&self.vault_key()),
+                vault_token: self.vault_ata(),
             }
                 .to_account_metas(None),
         )
@@ -594,6 +642,8 @@ impl World {
 
     fn step(&mut self, op: &Op) -> Result<(), TestCaseError> {
         self.steps.push(format!("{op:?}"));
+        let all = Op::TWithdraw(self.tbal(&self.vault_ata()));
+        let op = if matches!(op, Op::TWithdrawAll) { &all } else { op };
         let pre = self.vault();
         let pre_vault_lamports = self.lamports(&self.vault_key());
         let pre_owner_lamports = self.lamports(&self.owner.pubkey());
@@ -714,13 +764,10 @@ impl World {
                 }
             }
             Op::Cancel => {
-                let ix = Instruction::new_with_bytes(
-                    pid(),
-                    &heirloom::instruction::Cancel {}.data(),
-                    heirloom::accounts::Cancel { owner: owner.pubkey(), vault: self.vault_key(), token_vault: tvault_pda(&self.vault_key()) }.to_account_metas(None),
-                );
+                let ix = self.cancel_ix();
                 let r = self.send(ix, &[&owner]);
-                prop_assert_eq!(r.is_ok(), active && pre_tv.is_none(), "cancel {:?}", r);
+                // Refused while a token vault record exists or the vault's ATA holds tokens.
+                prop_assert_eq!(r.is_ok(), active && pre_tv.is_none() && pre_vbal == 0, "cancel {:?}", r);
                 if r.is_ok() {
                     prop_assert_eq!(self.lamports(&owner.pubkey()), pre_owner_lamports + pre_vault_lamports);
                     prop_assert!(self.vault().is_none());
@@ -730,8 +777,9 @@ impl World {
             Op::CloseSettled => {
                 let ix = self.close_ix();
                 let r = self.send(ix, &[]);
-                let settled =
-                    pre.as_ref().map(|v| v.status == VaultStatus::Settled).unwrap_or(false) && pre_tv.is_none();
+                let settled = pre.as_ref().map(|v| v.status == VaultStatus::Settled).unwrap_or(false)
+                    && pre_tv.is_none()
+                    && pre_vbal == 0;
                 prop_assert_eq!(r.is_ok(), settled, "close_settled {:?}", r);
                 if settled {
                     // Rent and anything that arrived after settlement go back to the owner.
@@ -752,6 +800,7 @@ impl World {
                     prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
                 }
             }
+            Op::TWithdrawAll => unreachable!("mapped to TWithdraw above"),
             Op::TWithdraw(amount) => {
                 let ix = self.twithdraw_ix(amount);
                 let r = self.send(ix, &[&owner]);
@@ -770,32 +819,56 @@ impl World {
             Op::TClose(by_owner) => {
                 let caller = if by_owner { owner.insecure_clone() } else { self.stranger.insecure_clone() };
                 let ix = self.tclose_ix(&caller.pubkey());
+                let va_exists = self.token_acc(&self.vault_ata()).is_some();
                 let r = self.send(ix, &[&caller]);
-                let should = pre_tv
-                    .as_ref()
-                    .map(|tv| (active && by_owner) || tv.status == VaultStatus::Settled)
-                    .unwrap_or(false);
+                let tv_settled = pre_tv.as_ref().map(|t| t.status == VaultStatus::Settled).unwrap_or(false);
+                let pending: u64 = pre_tv.as_ref().map(|t| t.pending.iter().sum()).unwrap_or(0);
+                let empty_after_claims = pre.is_some() && !active && pre_vbal == 0 && pending == 0;
+                let should = pre.is_some() && va_exists && ((active && by_owner) || tv_settled || empty_after_claims);
                 prop_assert_eq!(r.is_ok(), should, "close_token_vault owner={} {:?}", by_owner, r);
                 if should {
                     prop_assert_eq!(self.tbal(&ata(&owner.pubkey())), pre_obal + pre_vbal, "leftover tokens go to the owner");
+                    if !active {
+                        // Invariant: once heirs may claim, the owner only ever receives tokens that
+                        // arrived after the token vault settled (every share already delivered).
+                        let allowed = if tv_settled { self.t_after_settle } else { 0 };
+                        prop_assert_eq!(pre_vbal, allowed, "tokens owed to heirs went to the owner");
+                    }
                     prop_assert!(self.tvault().is_none());
                     prop_assert_eq!(self.lamports(&self.vault_ata()), 0, "vault ATA closed");
                     if active {
                         self.check_touched(now)?;
                     }
-                    self.t_left = None;
+                    if empty_after_claims && !tv_settled && !(active && by_owner) {
+                        hit(3);
+                    }
+                    self.token_record_closed();
                 } else {
                     prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
                 }
             }
             Op::TStray(amount) => {
+                // A third party sends tokens to the vault's ATA at any moment, creating the ATA
+                // first if it does not exist (anyone can), even with no token vault record.
                 let p = self.payer.pubkey();
                 let to = self.vault_ata();
+                if pre.is_some() && self.token_acc(&to).is_none() {
+                    let v = self.vault_key();
+                    self.write_token(to, &v, 0, false);
+                }
                 if self.token_acc(&to).is_some() {
                     let ix = spl_token::instruction::transfer(&spl_token::ID, &ata(&p), &to, &p, &[], amount).unwrap();
                     if self.send(ix, &[]).is_ok() {
-                        if let Some(l) = self.t_left.as_mut() {
-                            *l += amount;
+                        if self.tvault().is_none() {
+                            hit(4);
+                        }
+                        if let Some(tv) = self.tvault() {
+                            if tv.status != VaultStatus::Active {
+                                *self.t_left.as_mut().unwrap() += amount;
+                            }
+                            if tv.status == VaultStatus::Settled {
+                                self.t_after_settle += amount;
+                            }
                         }
                     }
                 }
@@ -908,27 +981,43 @@ impl World {
             _ => self.vault_ata(),
         };
         let pre_to = self.tbal(&to);
+        let va_exists = self.token_acc(&self.vault_ata()).is_some();
         let sol_available = self.withdrawable();
         let ix = self.tclaim_ix(&signer.pubkey(), &to);
         let r = self.send(ix, &[&signer]);
-        let (Some(p), Some(tv)) = (pre, pre_tv) else {
-            prop_assert!(r.is_err(), "token claim without a vault or token vault succeeded");
+        let Some(p) = pre else {
+            prop_assert!(r.is_err(), "token claim without a vault succeeded");
             return Ok(());
         };
-        if !is_heir {
-            prop_assert!(r.is_err(), "non-heir token claim succeeded");
+        if !is_heir || !va_exists {
+            prop_assert!(r.is_err(), "token claim by a non-heir or without the vault's ATA succeeded");
             prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
             return Ok(());
         }
+        // A missing record behaves like a fresh one: the claim creates it (F2).
+        let (status, bitmap, rec_snapshot, swept, pending) = match pre_tv {
+            Some(t) => (t.status, t.claimed_bitmap, t.claim_snapshot, t.swept, t.pending),
+            None => (VaultStatus::Active, 0, 0, false, [0; 5]),
+        };
         let bit = 1u8 << idx;
-        let open = tv.status != VaultStatus::Settled && tv.claimed_bitmap & bit == 0;
         let unlock = (p.last_heartbeat + p.checkin_interval_secs + p.grace_period_secs).max(p.paused_until);
-        let snapshot = if tv.status == VaultStatus::Active { pre_vbal } else { tv.claim_snapshot };
-        let last = (tv.claimed_bitmap | bit).count_ones() as usize == p.heirs.len();
-        let owed = if last {
-            pre_vbal
+        let (eligible, owed, settles, pull) = if status == VaultStatus::Settled {
+            (false, 0, false, false)
+        } else if bitmap & bit != 0 {
+            // Already claimed: only an amount the sweep could not deliver can be pulled (F3).
+            let mine = pending[idx];
+            let others: u64 = pending.iter().sum::<u64>() - mine;
+            let settles = swept && others == 0;
+            (mine > 0, if settles { pre_vbal } else { mine.min(pre_vbal) }, settles, true)
         } else {
-            ((snapshot as u128 * p.heirs[idx].share_bps as u128 / 10_000) as u64).min(pre_vbal)
+            let snapshot = if status == VaultStatus::Active { pre_vbal } else { rec_snapshot };
+            let last = (bitmap | bit).count_ones() as usize == p.heirs.len();
+            let owed = if last {
+                pre_vbal
+            } else {
+                ((snapshot as u128 * p.heirs[idx].share_bps as u128 / 10_000) as u64).min(pre_vbal)
+            };
+            (true, owed, last, false)
         };
         // A frozen account can still take a zero share (no transfer happens); a missing one never.
         let to_ok = match sel {
@@ -936,7 +1025,7 @@ impl World {
             1 => true,
             _ => false,
         };
-        if !(open && now >= unlock && to_ok) {
+        if !(eligible && now >= unlock && to_ok) {
             prop_assert!(r.is_err(), "token claim succeeded while locked/claimed/settled/bad recipient");
             prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
             prop_assert_eq!(self.vault().unwrap().status, p.status, "failed token claim changed the vault");
@@ -954,31 +1043,65 @@ impl World {
             self.first_claim_at = Some(now);
             self.frozen = Some(v);
         }
-        if tv.status == VaultStatus::Active {
+        if status == VaultStatus::Active {
             self.t_left = Some(pre_vbal);
+            self.t_first = Some(now);
+        }
+        if pre_tv.is_none() {
+            hit(0);
         }
         *self.t_left.as_mut().unwrap() -= owed;
         self.t_paid[idx] += owed;
+        if pull {
+            self.t_pending[idx] = 0;
+            hit(1);
+        }
+        let t = self.tvault().unwrap();
+        prop_assert_eq!(t.status == VaultStatus::Settled, settles, "token vault settled at the wrong claim");
+        if settles {
+            prop_assert_eq!(self.tbal(&self.vault_ata()), 0, "token vault settled with tokens left in its ATA");
+        }
         Ok(())
     }
 
     fn tsweep_step(&mut self, pre: Option<&Vault>, pre_tv: Option<&TokenVault>, now: i64, pre_vbal: u64) -> Result<(), TestCaseError> {
-        let (Some(p), Some(tv)) = (pre, pre_tv) else {
+        let Some(p) = pre else {
+            return Ok(());
+        };
+        let Some(tv) = pre_tv else {
+            // No record: nobody claimed tokens, nothing to sweep.
+            let empty = TokenVault {
+                vault: self.vault_key(),
+                mint: USDC_MINT,
+                status: VaultStatus::Active,
+                claimed_bitmap: 0,
+                claim_snapshot: 0,
+                claimed_total: 0,
+                bump: 0,
+                first_claim_at: 0,
+                swept: false,
+                pending: [0; 5],
+            };
+            let ix = self.tsweep_ix(p, &empty);
+            prop_assert!(self.send(ix, &[]).is_err(), "token sweep without a record succeeded");
             return Ok(());
         };
         let before: Vec<u64> = self.heirs.iter().map(|h| self.tbal(&ata(&h.pubkey()))).collect();
         let ok_before: Vec<bool> = (0..self.heirs.len()).map(|i| self.heir_ata_ok(i)).collect();
         let ix = self.tsweep_ix(p, tv);
         let r = self.send(ix, &[]);
-        let due = p.status != VaultStatus::Active && tv.status != VaultStatus::Settled && now >= self.deadline();
+        let token_deadline = self.t_first.map(|t| t + WINDOW).unwrap_or(i64::MAX);
+        let due = p.status != VaultStatus::Active
+            && tv.status != VaultStatus::Settled
+            && !tv.swept
+            && tv.claimed_bitmap != 0
+            && now >= token_deadline.max(self.deadline());
         if !due {
-            prop_assert!(r.is_err(), "token sweep not due succeeded");
+            prop_assert!(r.is_err(), "token sweep not due succeeded (no token claim, swept, settled or early)");
             prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
             return Ok(());
         }
         prop_assert!(r.is_ok(), "due token sweep failed: {:?}", r);
-        let t = self.tvault().unwrap();
-        prop_assert_eq!(t.status, VaultStatus::Settled);
         let claimed: Vec<usize> = (0..p.heirs.len()).filter(|i| tv.claimed_bitmap & (1 << i) != 0).collect();
         let weight: u128 = claimed.iter().map(|&i| p.heirs[i].share_bps as u128).sum();
         let mut given = 0u64;
@@ -1000,14 +1123,25 @@ impl World {
                 paid += owed;
             } else {
                 prop_assert_eq!(d, 0);
+                // Not delivered: kept for this heir, never for the owner (F3).
+                self.t_pending[i] = owed;
             }
             self.t_paid[i] += d;
         }
         prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal - paid);
         self.t_left = Some(pre_vbal - paid);
+        let t = self.tvault().unwrap();
+        prop_assert!(t.swept);
+        let none_pending = self.t_pending.iter().all(|&x| x == 0);
+        if !none_pending {
+            hit(2);
+        }
+        prop_assert_eq!(t.status == VaultStatus::Settled, none_pending, "token vault settled while a payee is pending");
+        if none_pending {
+            prop_assert_eq!(self.tbal(&self.vault_ata()), 0, "token vault settled with tokens left in its ATA");
+        }
         Ok(())
     }
-
     /// Token invariants after every step.
     fn check_tokens(&self, pre_tv: Option<&TokenVault>) -> Result<(), TestCaseError> {
         // Conservation over every token account in the world.
@@ -1030,6 +1164,20 @@ impl World {
         }
         let paid: u64 = self.t_paid.iter().sum();
         prop_assert_eq!(tv.claimed_total, paid, "token claimed_total drifted");
+        prop_assert_eq!(&tv.pending[..self.heirs.len()], &self.t_pending[..], "pending amounts differ from the model");
+        prop_assert!(tv.pending[self.heirs.len()..].iter().all(|&x| x == 0));
+        let pending: u64 = tv.pending.iter().sum();
+        prop_assert!(pending <= va.amount, "more pending than the ATA holds");
+        if pending > 0 {
+            prop_assert!(tv.swept && tv.status == VaultStatus::Claiming, "pending outside a swept, open token vault");
+        }
+        if tv.status == VaultStatus::Settled {
+            // Settled means every share was delivered: only later arrivals are left.
+            prop_assert_eq!(va.amount, self.t_after_settle, "a settled token vault holds tokens owed to heirs");
+        }
+        if tv.status != VaultStatus::Active {
+            prop_assert_eq!(Some(tv.first_claim_at), self.t_first, "first token claim time differs from the model");
+        }
         if tv.status == VaultStatus::Active {
             prop_assert_eq!(tv.claimed_bitmap, 0);
             prop_assert_eq!(paid, 0);
@@ -1051,9 +1199,10 @@ impl World {
         let before: Vec<u64> = self.heirs.iter().map(|h| self.lamports(&h.pubkey())).collect();
         let ix = self.sweep_ix(p);
         let r = self.send(ix, &[]);
-        let due = p.status == VaultStatus::Claiming && now >= self.deadline();
+        // Refused while nobody claimed SOL (a token-only start): the SOL stays claimable (F6).
+        let due = p.status == VaultStatus::Claiming && p.claimed_bitmap != 0 && now >= self.deadline();
         if !due {
-            prop_assert!(r.is_err(), "sweep before the deadline succeeded");
+            prop_assert!(r.is_err(), "sweep before the deadline or with no SOL claim succeeded");
             prop_assert_eq!(self.lamports(&self.vault_key()), pre_vault);
             return Ok(());
         }
@@ -1090,10 +1239,6 @@ impl World {
                 undelivered += owed;
             }
             self.paid[i] += d;
-        }
-        if claimed.is_empty() {
-            // Claiming started with a token claim and no heir ever claimed SOL.
-            undelivered = available;
         }
         prop_assert_eq!(self.lamports(&self.vault_key()), self.rent_min() + undelivered);
         Ok(())
@@ -1149,18 +1294,53 @@ impl World {
         Ok(())
     }
 
-    /// Liveness, checked on a copy of the chain: (1) if every heir shows up,
-    /// each one can claim SOL and tokens, both settle with everything paid out,
-    /// and both accounts can be closed; (2) if only some heirs ever show up,
-    /// both still settle once the claim deadline passes and can be closed.
+    /// Heir `i` takes their token share or pending amount to an account that can receive it.
+    fn heir_takes_tokens(&mut self, i: usize) -> Result<(), String> {
+        let h = self.heirs[i].insecure_clone();
+        let to = if self.heir_ata_ok(i) { ata(&h.pubkey()) } else { self.bank_token };
+        let ix = self.tclaim_ix(&h.pubkey(), &to);
+        self.send(ix, &[&h])
+    }
+
+    /// Whether the token side still holds something for the heirs: an open record, or tokens
+    /// sitting in the vault's ATA with no record at all.
+    fn tokens_open(&self) -> bool {
+        match self.tvault() {
+            Some(t) => t.status != VaultStatus::Settled,
+            None => self.tbal(&self.vault_ata()) > 0,
+        }
+    }
+
+    /// Liveness, checked on copies of the chain. Third-party dust is part of the state, so
+    /// these also show it cannot (a) block `cancel` or (b) keep anything from the heirs:
+    /// (0) while the vault is Active the owner can always drain the token side and cancel in one
+    ///     transaction;
+    /// (1) if every heir shows up, each one takes their SOL and token shares (including any
+    ///     pending amount), both sides settle with nothing left owed, and everything closes;
+    /// (2) if only heir 0 ever shows up, after the deadlines heir 0 gets everything owed to it,
+    ///     and whatever is still pending belongs to heirs who never came back (the accepted cost:
+    ///     the vault's rent stays locked until they do).
     fn check_liveness(&self) -> Result<(), TestCaseError> {
         let Some(v) = self.vault() else {
             return Ok(());
         };
-        let tv = self.tvault();
-        let sol_open = v.status != VaultStatus::Settled;
-        let tok_open = tv.as_ref().map(|t| t.status != VaultStatus::Settled).unwrap_or(false);
         let unlock = (v.last_heartbeat + v.checkin_interval_secs + v.grace_period_secs).max(v.paused_until);
+        let sol_open = v.status != VaultStatus::Settled;
+        let tok_open = self.tokens_open();
+
+        // (0) dust never blocks cancel.
+        if v.status == VaultStatus::Active {
+            let mut sim = self.fork();
+            let owner = sim.owner.insecure_clone();
+            let mut ixs = vec![];
+            if sim.token_acc(&sim.vault_ata()).is_some() {
+                ixs.push(sim.tclose_ix(&owner.pubkey()));
+            }
+            ixs.push(sim.cancel_ix());
+            let r = sim.send_many(&ixs, &[&owner]);
+            prop_assert!(r.is_ok(), "the owner cannot drain and cancel: {:?}\nsteps: {:?}", r, self.steps);
+            prop_assert!(sim.vault().is_none());
+        }
 
         // (1) everyone claims everything, each picking a payable recipient.
         let mut sim = self.fork();
@@ -1184,21 +1364,19 @@ impl World {
             prop_assert_eq!(after.status, VaultStatus::Settled);
             prop_assert_eq!(sim.lamports(&sim.vault_key()), sim.rent_min());
         }
-        if let Some(t) = &tv {
-            if tok_open {
-                for i in 0..sim.heirs.len() {
-                    if t.claimed_bitmap & (1 << i) != 0 {
-                        continue;
-                    }
-                    let h = sim.heirs[i].insecure_clone();
-                    let to = if sim.heir_ata_ok(i) { ata(&h.pubkey()) } else { sim.bank_token };
-                    let ix = sim.tclaim_ix(&h.pubkey(), &to);
-                    let r = sim.send(ix, &[&h]);
-                    prop_assert!(r.is_ok(), "heir {} can never claim tokens: {:?}\nsteps: {:?}", i, r, self.steps);
+        if tok_open {
+            for i in 0..sim.heirs.len() {
+                let (bitmap, pending) = sim.tvault().map(|t| (t.claimed_bitmap, t.pending[i])).unwrap_or((0, 0));
+                if bitmap & (1 << i) != 0 && pending == 0 {
+                    continue;
                 }
-                prop_assert_eq!(sim.tvault().unwrap().status, VaultStatus::Settled);
-                prop_assert_eq!(sim.tbal(&sim.vault_ata()), 0);
+                let r = sim.heir_takes_tokens(i);
+                prop_assert!(r.is_ok(), "heir {} can never take their tokens: {:?}\nsteps: {:?}", i, r, self.steps);
             }
+            prop_assert_eq!(sim.tvault().unwrap().status, VaultStatus::Settled);
+            prop_assert_eq!(sim.tbal(&sim.vault_ata()), 0, "tokens left after every heir took everything");
+        }
+        if sim.tvault().is_some() {
             let p = sim.payer.pubkey();
             let r = sim.send(sim.tclose_ix(&p), &[]);
             prop_assert!(r.is_ok(), "settled token vault cannot close: {:?}\nsteps: {:?}", r, self.steps);
@@ -1207,33 +1385,54 @@ impl World {
         prop_assert!(r.is_ok(), "settled vault cannot close: {:?}\nsteps: {:?}", r, self.steps);
         prop_assert!(sim.vault().is_none());
 
-        // (2) only heir 0 ever shows up (for SOL only); the rest lost their keys.
+        // (2) only heir 0 ever shows up; the rest lost their keys.
         if !sol_open && !tok_open {
             return Ok(());
         }
         let mut sim = self.fork();
         sim.set_time(unlock.max(sim.now()));
-        if v.status == VaultStatus::Active {
+        if sol_open && v.claimed_bitmap & 1 == 0 {
             let h = sim.heirs[0].insecure_clone();
             let to = sim.bank;
             let ix = sim.claim_ix(&h.pubkey(), &to);
-            prop_assert!(sim.send(ix, &[&h]).is_ok());
-            sim.first_claim_at = Some(sim.now());
+            prop_assert!(sim.send(ix, &[&h]).is_ok(), "heir 0 cannot claim SOL");
+            if v.status == VaultStatus::Active {
+                sim.first_claim_at = Some(sim.now());
+            }
         }
-        sim.set_time(sim.deadline().max(sim.now()));
+        if tok_open {
+            let t = sim.tvault();
+            let fresh_share = t.as_ref().map(|t| t.claimed_bitmap & 1 == 0).unwrap_or(true);
+            if fresh_share {
+                let r = sim.heir_takes_tokens(0);
+                prop_assert!(r.is_ok(), "heir 0 cannot claim tokens: {:?}\nsteps: {:?}", r, self.steps);
+            }
+        }
+        let t_first = sim.tvault().map(|t| t.first_claim_at).unwrap_or(0);
+        sim.set_time(sim.deadline().max(t_first + WINDOW).max(sim.now()));
         let v2 = sim.vault().unwrap();
         if v2.status == VaultStatus::Claiming {
             let ix = sim.sweep_ix(&v2);
             let r = sim.send(ix, &[]);
-            prop_assert!(r.is_ok(), "vault can never settle after the deadline: {:?}\nsteps: {:?}", r, self.steps);
+            prop_assert!(r.is_ok(), "SOL can never settle after the deadline: {:?}\nsteps: {:?}", r, self.steps);
             prop_assert_eq!(sim.vault().unwrap().status, VaultStatus::Settled);
-            prop_assert!(sim.lamports(&sim.vault_key()) >= sim.rent_min());
         }
         if let Some(t2) = sim.tvault() {
-            if t2.status != VaultStatus::Settled {
+            if t2.status != VaultStatus::Settled && !t2.swept {
                 let ix = sim.tsweep_ix(&v2, &t2);
                 let r = sim.send(ix, &[]);
-                prop_assert!(r.is_ok(), "token vault can never settle after the deadline: {:?}\nsteps: {:?}", r, self.steps);
+                prop_assert!(r.is_ok(), "token sweep fails after the deadline: {:?}\nsteps: {:?}", r, self.steps);
+            }
+            if sim.tvault().unwrap().pending[0] > 0 {
+                let r = sim.heir_takes_tokens(0);
+                prop_assert!(r.is_ok(), "heir 0 cannot pull its pending tokens: {:?}\nsteps: {:?}", r, self.steps);
+            }
+            let t3 = sim.tvault().unwrap();
+            prop_assert_eq!(t3.pending[0], 0);
+            if t3.status != VaultStatus::Settled {
+                // Only heirs who never came back are still owed; nothing went to the owner.
+                prop_assert!(t3.pending.iter().any(|&x| x > 0), "open token vault with nothing pending after the sweep");
+                return Ok(());
             }
             let p = sim.payer.pubkey();
             let r = sim.send(sim.tclose_ix(&p), &[]);
@@ -1267,6 +1466,9 @@ impl World {
             t_paid: self.t_paid.clone(),
             t_left: self.t_left,
             t_total: self.t_total,
+            t_pending: self.t_pending.clone(),
+            t_first: self.t_first,
+            t_after_settle: self.t_after_settle,
         }
     }
 }
@@ -1283,6 +1485,14 @@ const WINDOW: i64 = 365 * 24 * 3600;
 /// Successful instructions by kind, to show the fuzzer reaches every path.
 static OK: [AtomicU64; 18] = [const { AtomicU64::new(0) }; 18];
 static STEPS: AtomicU64 = AtomicU64::new(0);
+/// Audit paths reached (successful steps): a claim that created the record (F2), a pull of a
+/// pending amount (F3), a sweep that left something pending (F3), a close of an empty record
+/// after claims started (F4), dust into a vault ATA that had no record.
+static PATHS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+const PATH_NAMES: [&str; 5] = ["claim_new_record", "pull_pending", "sweep_left_pending", "close_empty", "dust_no_record"];
+fn hit(i: usize) {
+    PATHS[i].fetch_add(1, Ordering::Relaxed);
+}
 const NAMES: [&str; 18] = [
     "deposit", "withdraw", "heartbeat", "pause", "claim", "update", "guide", "advance", "stray", "cancel",
     "sweep", "close", "t_deposit", "t_withdraw", "t_claim", "t_sweep", "t_close", "t_stray",
@@ -1308,17 +1518,40 @@ fn kind(op: &Op) -> usize {
         Op::TSweep => 15,
         Op::TClose(_) => 16,
         Op::TStray(_) => 17,
+        Op::TWithdrawAll => 13,
     }
 }
 
-#[test]
-fn random_instruction_sequences_keep_invariants() {
+/// The token endgame, biased toward the audit paths: claims to awkward recipients, dust from a
+/// third party, year-long jumps, sweeps and closes.
+fn endgame_op_strategy() -> impl Strategy<Value = Op> {
+    prop_oneof![
+        24 => ((0u8..6), prop_oneof![2 => Just(0u8), 2 => Just(1u8), 1 => Just(2u8)]).prop_map(|(i, r)| Op::TClaim(i, r)),
+        10 => ((0u8..6), (0u8..3)).prop_map(|(i, r)| Op::Claim(i, r)),
+        10 => prop_oneof![1u64..1_000, 1u64..=1_000_000_000].prop_map(Op::TStray),
+        8 => prop_oneof![Just(400 * 24 * 3600), 0i64..=5_000].prop_map(Op::Advance),
+        10 => Just(Op::TSweep),
+        6 => Just(Op::Sweep),
+        8 => any::<bool>().prop_map(Op::TClose),
+        4 => Just(Op::CloseSettled),
+        2 => Just(Op::Cancel),
+        4 => prop_oneof![1u64..1_000, 1u64..=1_000_000_000_000].prop_map(Op::TDeposit),
+        3 => prop_oneof![1u64..1_000, 1u64..=1_000_000_000_000].prop_map(Op::TWithdraw),
+        3 => Just(Op::TWithdrawAll),
+    ]
+}
+
+fn run_sequences<S: Strategy<Value = Op>>(label: &str, ops: S) {
+    for c in OK.iter().chain(PATHS.iter()) {
+        c.store(0, Ordering::Relaxed);
+    }
+    STEPS.store(0, Ordering::Relaxed);
     // PROPTEST_CASES overrides the case count (default 256).
     let config = ProptestConfig { failure_persistence: None, ..ProptestConfig::default() };
     let cases = config.cases;
     let started = std::time::Instant::now();
     let mut runner = proptest::test_runner::TestRunner::new(config);
-    let strategy = (setup_strategy(), proptest::collection::vec(op_strategy(), 1..60));
+    let strategy = (setup_strategy(), proptest::collection::vec(ops, 1..60));
     let result = runner.run(&strategy, |(setup, ops)| {
         let mut w = World::new(&setup);
         w.check_liveness()?;
@@ -1339,15 +1572,25 @@ fn random_instruction_sequences_keep_invariants() {
     });
     let stats: Vec<String> =
         NAMES.iter().zip(OK.iter()).map(|(n, c)| format!("{n}={}", c.load(Ordering::Relaxed))).collect();
+    let paths: Vec<String> =
+        PATH_NAMES.iter().zip(PATHS.iter()).map(|(n, c)| format!("{n}={}", c.load(Ordering::Relaxed))).collect();
     eprintln!(
-        "fuzz: {cases} cases, {} steps, {:.1}s; state-changing steps by kind: {}",
+        "fuzz ({label}): {cases} cases, {} steps, {:.1}s; state-changing steps by kind: {}; audit paths: {}",
         STEPS.load(Ordering::Relaxed),
         started.elapsed().as_secs_f64(),
-        stats.join(" ")
+        stats.join(" "),
+        paths.join(" ")
     );
     if let Err(e) = result {
         panic!("{e}");
     }
+}
+
+#[test]
+fn random_instruction_sequences_keep_invariants() {
+    // One test, two phases in turn (the counters are shared).
+    run_sequences("all instructions", op_strategy());
+    run_sequences("token endgame", endgame_op_strategy());
 }
 
 #[test]

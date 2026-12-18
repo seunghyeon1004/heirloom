@@ -1,6 +1,8 @@
 use anchor_lang::prelude::*;
 
-use crate::{constants::*, error::HeirloomError, state::*};
+use anchor_spl::associated_token::get_associated_token_address;
+
+use crate::{constants::*, error::HeirloomError, instructions::tokens::token_balance, state::*};
 
 /// Permissionless. Once every share is settled, closes the vault and returns
 /// its rent (plus anything sent to it after settlement) to the owner who paid
@@ -27,6 +29,13 @@ pub struct CloseSettled<'info> {
         constraint = token_vault.data_is_empty() @ HeirloomError::TokenVaultOpen,
     )]
     pub token_vault: UncheckedAccount<'info>,
+    /// CHECK: the vault's associated token account for the allowlisted mint. It may not exist;
+    /// if it does it must hold no tokens, so no USDC is left behind unreachable.
+    #[account(
+        address = get_associated_token_address(&vault.key(), &USDC_MINT),
+        constraint = token_balance(&vault_token) == 0 @ HeirloomError::TokenBalanceInVault,
+    )]
+    pub vault_token: UncheckedAccount<'info>,
 }
 
 pub fn handle_close_settled(ctx: Context<CloseSettled>) -> Result<()> {

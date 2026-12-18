@@ -209,6 +209,10 @@ impl Env {
                 vault: vault_pda(&self.owner.pubkey()),
                 owner: *owner,
                 token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+                vault_token: anchor_spl::associated_token::get_associated_token_address(
+                    &vault_pda(&self.owner.pubkey()),
+                    &heirloom::USDC_MINT,
+                ),
             }
                 .to_account_metas(None),
         )
@@ -231,6 +235,10 @@ impl Env {
                 owner: *signer,
                 vault: vault_pda(&self.owner.pubkey()),
                 token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+                vault_token: anchor_spl::associated_token::get_associated_token_address(
+                    &vault_pda(&self.owner.pubkey()),
+                    &heirloom::USDC_MINT,
+                ),
             }
                 .to_account_metas(None),
         )

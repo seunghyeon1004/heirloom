@@ -41,6 +41,41 @@ fn vault_signer_transfer<'info>(
     )
 }
 
+/// Token amount held by a classic token account; 0 if the account does not exist or is not a
+/// token account. Used on the vault's ATA, which only the token program can create.
+pub fn token_balance(info: &AccountInfo) -> u64 {
+    if info.owner != &token::ID {
+        return 0;
+    }
+    let Ok(data) = info.try_borrow_data() else { return 0 };
+    if data.len() < 72 {
+        return 0;
+    }
+    u64::from_le_bytes(data[64..72].try_into().unwrap())
+}
+
+/// Fill in a token vault record that `init_if_needed` just created. A record can be created by
+/// the owner's deposit, by an heir's claim (tokens sent straight to the vault's ATA) or by a
+/// close; in every case it starts as if nothing had been claimed.
+fn init_if_fresh(tv: &mut TokenVault, vault: Pubkey, mint: Pubkey, bump: u8) {
+    if tv.vault == Pubkey::default() {
+        tv.vault = vault;
+        tv.mint = mint;
+        tv.status = VaultStatus::Active;
+        tv.claimed_bitmap = 0;
+        tv.claim_snapshot = 0;
+        tv.claimed_total = 0;
+        tv.bump = bump;
+        tv.first_claim_at = 0;
+        tv.swept = false;
+        tv.pending = [0; MAX_HEIRS as usize];
+    }
+}
+
+fn pending_total(tv: &TokenVault) -> Result<u64> {
+    tv.pending.iter().try_fold(0u64, |acc, &p| acc.checked_add(p)).ok_or_else(|| HeirloomError::Overflow.into())
+}
+
 // ---------------------------------------------------------------- deposit
 
 #[derive(Accounts)]
@@ -83,16 +118,7 @@ pub struct TokenDeposit<'info> {
 pub fn handle_token_deposit(ctx: Context<TokenDeposit>, amount: u64) -> Result<()> {
     require!(amount > 0, HeirloomError::ZeroAmount);
     let tv = &mut ctx.accounts.token_vault;
-    if tv.vault == Pubkey::default() {
-        // Freshly created by init_if_needed.
-        tv.vault = ctx.accounts.vault.key();
-        tv.mint = ctx.accounts.mint.key();
-        tv.status = VaultStatus::Active;
-        tv.claimed_bitmap = 0;
-        tv.claim_snapshot = 0;
-        tv.claimed_total = 0;
-        tv.bump = ctx.bumps.token_vault;
-    }
+    init_if_fresh(tv, ctx.accounts.vault.key(), ctx.accounts.mint.key(), ctx.bumps.token_vault);
     // Always true while the parent is Active; checked anyway.
     require!(tv.status == VaultStatus::Active, HeirloomError::VaultNotActive);
     token::transfer_checked(
@@ -163,6 +189,10 @@ pub fn handle_token_withdraw(ctx: Context<TokenWithdraw>, amount: u64) -> Result
 pub struct TokenClaim<'info> {
     /// The heir claiming their token share. Must sign.
     pub heir: Signer<'info>,
+    /// Pays the token vault's rent if this claim creates it (tokens sent straight to the vault's
+    /// ATA). Any signer: usually the heir, or someone helping an heir with an empty wallet.
+    #[account(mut)]
+    pub payer: Signer<'info>,
     #[account(
         mut,
         seeds = [VAULT_SEED, vault.owner.as_ref()],
@@ -172,9 +202,11 @@ pub struct TokenClaim<'info> {
     #[account(address = USDC_MINT @ HeirloomError::MintNotAllowed)]
     pub mint: Account<'info, Mint>,
     #[account(
-        mut,
+        init_if_needed,
+        payer = payer,
+        space = 8 + TokenVault::INIT_SPACE,
         seeds = [TVAULT_SEED, vault.key().as_ref(), mint.key().as_ref()],
-        bump = token_vault.bump,
+        bump,
     )]
     pub token_vault: Account<'info, TokenVault>,
     #[account(
@@ -194,6 +226,7 @@ pub struct TokenClaim<'info> {
     )]
     pub recipient_token: Account<'info, TokenAccount>,
     pub token_program: Program<'info, Token>,
+    pub system_program: Program<'info, System>,
 }
 
 pub fn handle_token_claim(ctx: Context<TokenClaim>) -> Result<()> {
@@ -209,25 +242,40 @@ pub fn handle_token_claim(ctx: Context<TokenClaim>) -> Result<()> {
     // The first claim of any asset ends the owner's control of every asset.
     begin_claiming(vault, sol_available, now)?;
 
+    let vault_key = ctx.accounts.vault.key();
+    let mint_key = ctx.accounts.mint.key();
     let tv = &mut ctx.accounts.token_vault;
+    init_if_fresh(tv, vault_key, mint_key, ctx.bumps.token_vault);
     require!(tv.status != VaultStatus::Settled, HeirloomError::VaultSettled);
     let bit = 1u8 << idx;
-    require!(tv.claimed_bitmap & bit == 0, HeirloomError::AlreadyClaimed);
-    if tv.status == VaultStatus::Active {
-        tv.status = VaultStatus::Claiming;
-        tv.claim_snapshot = balance;
-    }
-    tv.claimed_bitmap |= bit;
-    let settled = tv.claimed_bitmap & full == full;
-    let amount = if settled {
-        // Last heir takes everything left: rounding dust and tokens sent after the snapshot.
-        balance
+    let (amount, settled) = if tv.claimed_bitmap & bit != 0 {
+        // Already claimed (or forfeited). Only an amount the sweep could not deliver is left.
+        let owed = tv.pending[idx];
+        require!(owed > 0, HeirloomError::AlreadyClaimed);
+        tv.pending[idx] = 0;
+        let settled = tv.swept && pending_total(tv)? == 0;
+        // The last pending payout also takes tokens that arrived after the sweep, so the
+        // account is empty when the token vault settles.
+        (if settled { balance } else { owed.min(balance) }, settled)
     } else {
-        let share = (tv.claim_snapshot as u128)
-            .checked_mul(share_bps as u128)
-            .ok_or(HeirloomError::Overflow)?
-            / TOTAL_BPS as u128;
-        u64::try_from(share).map_err(|_| HeirloomError::Overflow)?.min(balance)
+        if tv.status == VaultStatus::Active {
+            tv.status = VaultStatus::Claiming;
+            tv.claim_snapshot = balance;
+            tv.first_claim_at = now;
+        }
+        tv.claimed_bitmap |= bit;
+        let settled = tv.claimed_bitmap & full == full;
+        let amount = if settled {
+            // Last heir takes everything left: rounding dust and tokens sent after the snapshot.
+            balance
+        } else {
+            let share = (tv.claim_snapshot as u128)
+                .checked_mul(share_bps as u128)
+                .ok_or(HeirloomError::Overflow)?
+                / TOTAL_BPS as u128;
+            u64::try_from(share).map_err(|_| HeirloomError::Overflow)?.min(balance)
+        };
+        (amount, settled)
     };
     tv.claimed_total = tv.claimed_total.checked_add(amount).ok_or(HeirloomError::Overflow)?;
     if settled {
@@ -251,11 +299,13 @@ pub fn handle_token_claim(ctx: Context<TokenClaim>) -> Result<()> {
 
 // ---------------------------------------------------------------- sweep
 
-/// Permissionless crank, the token twin of `sweep_unclaimed`. After the claim deadline (one
-/// year after the first claim of any asset) splits the token balance among the heirs who
-/// claimed tokens, pro rata, and settles the token vault. Remaining accounts: the associated
-/// token accounts of exactly those heirs, in heir order, writable. A payee whose ATA is
-/// missing, frozen or not theirs is skipped; the amount stays for `close_token_vault`.
+/// Permissionless crank, the token twin of `sweep_unclaimed`. One claim window after the first
+/// token claim, splits the token balance among the heirs who claimed tokens, pro rata; heirs
+/// who never claimed tokens forfeit. Refused while nobody has claimed tokens: then the tokens
+/// stay claimable. Remaining accounts: the associated token accounts of exactly those heirs, in
+/// heir order, writable. A payee whose ATA is missing, frozen or not theirs is not paid; the
+/// amount is kept for that heir in `pending`, and the token vault settles only when nothing is
+/// pending. Runs once.
 #[derive(Accounts)]
 pub struct TokenSweepUnclaimed<'info> {
     #[account(
@@ -299,10 +349,17 @@ fn token_payable(info: &AccountInfo, mint: &Pubkey, owner: &Pubkey) -> bool {
 pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaimed<'info>>) -> Result<()> {
     let now = Clock::get()?.unix_timestamp;
     let vault = &ctx.accounts.vault;
-    require!(now >= claim_deadline(vault)?, HeirloomError::ClaimWindowOpen);
+    let tv = &ctx.accounts.token_vault;
+    require!(tv.claimed_bitmap != 0, HeirloomError::NoClaimsYet);
+    require!(!tv.swept, HeirloomError::AlreadySwept);
+    let deadline = tv
+        .first_claim_at
+        .checked_add(CLAIM_WINDOW_SECS)
+        .ok_or(HeirloomError::Overflow)?
+        .max(claim_deadline(vault)?);
+    require!(now >= deadline, HeirloomError::ClaimWindowOpen);
     let mint = ctx.accounts.mint.key();
     let available = ctx.accounts.vault_token.amount;
-    let tv = &ctx.accounts.token_vault;
 
     let claimed: Vec<usize> = (0..vault.heirs.len()).filter(|i| tv.claimed_bitmap & (1u8 << i) != 0).collect();
     let accounts = ctx.remaining_accounts;
@@ -316,6 +373,7 @@ pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaim
 
     let weight: u128 = claimed.iter().map(|&i| vault.heirs[i].share_bps as u128).sum();
     let mut payouts: Vec<(usize, u64)> = Vec::with_capacity(claimed.len());
+    let mut pending = [0u64; MAX_HEIRS as usize];
     let mut given: u64 = 0;
     let mut paid: u64 = 0;
     for (j, &i) in claimed.iter().enumerate() {
@@ -329,9 +387,14 @@ pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaim
             u64::try_from(a).map_err(|_| HeirloomError::Overflow)?
         };
         given = given.checked_add(amount).ok_or(HeirloomError::Overflow)?;
-        if amount > 0 && token_payable(&accounts[j], &mint, &vault.heirs[i].key) {
+        if amount == 0 {
+            continue;
+        }
+        if token_payable(&accounts[j], &mint, &vault.heirs[i].key) {
             paid = paid.checked_add(amount).ok_or(HeirloomError::Overflow)?;
             payouts.push((j, amount));
+        } else {
+            pending[i] = amount;
         }
     }
 
@@ -339,7 +402,11 @@ pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaim
     let tv = &mut ctx.accounts.token_vault;
     tv.claimed_bitmap |= forfeited_bitmap;
     tv.claimed_total = tv.claimed_total.checked_add(paid).ok_or(HeirloomError::Overflow)?;
-    tv.status = VaultStatus::Settled;
+    tv.swept = true;
+    tv.pending = pending;
+    if pending_total(tv)? == 0 {
+        tv.status = VaultStatus::Settled;
+    }
 
     for (j, amount) in payouts {
         let a = &ctx.accounts;
@@ -359,9 +426,14 @@ pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaim
 
 /// Closes the token vault and the vault's token account, returning their rent to the owner.
 /// Any token balance left goes to the owner's associated token account (created if needed,
-/// paid by the caller). Allowed for the owner while the vault is Active (that also counts as a
-/// check-in), and for anyone once the token vault is Settled. `cancel` and `close_settled`
-/// require this to have happened first.
+/// paid by the caller). Allowed:
+/// - for the owner while the vault is Active (that also counts as a check-in). The record is
+///   created if missing, so the owner can always drain tokens sent straight to the ATA and
+///   `cancel` in the same transaction;
+/// - for anyone once the token vault is Settled (every share delivered, nothing pending, so
+///   what is left arrived after settlement);
+/// - for anyone once the vault is no longer Active, if the ATA is empty (nobody is owed).
+/// `cancel` and `close_settled` require the record to be gone and the ATA to be empty.
 #[derive(Accounts)]
 pub struct CloseTokenVault<'info> {
     #[account(mut)]
@@ -378,13 +450,14 @@ pub struct CloseTokenVault<'info> {
     pub owner: UncheckedAccount<'info>,
     #[account(address = USDC_MINT @ HeirloomError::MintNotAllowed)]
     pub mint: Account<'info, Mint>,
+    /// CHECK: the token vault PDA. It may not exist (tokens sent straight to the vault's ATA);
+    /// if it does, the handler checks it is ours (owner, discriminator) and closes it by hand.
     #[account(
         mut,
         seeds = [TVAULT_SEED, vault.key().as_ref(), mint.key().as_ref()],
-        bump = token_vault.bump,
-        close = owner,
+        bump,
     )]
-    pub token_vault: Account<'info, TokenVault>,
+    pub token_vault: UncheckedAccount<'info>,
     #[account(
         mut,
         associated_token::mint = mint,
@@ -406,13 +479,24 @@ pub struct CloseTokenVault<'info> {
 }
 
 pub fn handle_close_token_vault(ctx: Context<CloseTokenVault>) -> Result<()> {
-    let by_owner_while_active =
-        ctx.accounts.vault.status == VaultStatus::Active && ctx.accounts.caller.key() == ctx.accounts.vault.owner;
-    require!(
-        by_owner_while_active || ctx.accounts.token_vault.status == VaultStatus::Settled,
-        HeirloomError::TokenVaultNotSettled
-    );
+    let tv_info = ctx.accounts.token_vault.to_account_info();
+    let record: Option<TokenVault> = if tv_info.data_is_empty() {
+        None
+    } else {
+        require_keys_eq!(*tv_info.owner, crate::ID, anchor_lang::error::ErrorCode::AccountOwnedByWrongProgram);
+        let data = tv_info.try_borrow_data()?;
+        Some(TokenVault::try_deserialize(&mut &data[..])?)
+    };
     let left = ctx.accounts.vault_token.amount;
+    let parent_active = ctx.accounts.vault.status == VaultStatus::Active;
+    let by_owner_while_active = parent_active && ctx.accounts.caller.key() == ctx.accounts.vault.owner;
+    let settled = record.as_ref().is_some_and(|t| t.status == VaultStatus::Settled);
+    let pending = match record.as_ref() {
+        Some(t) => pending_total(t)?,
+        None => 0,
+    };
+    let empty_after_claims = !parent_active && left == 0 && pending == 0;
+    require!(by_owner_while_active || settled || empty_after_claims, HeirloomError::TokenVaultNotSettled);
     {
         let a = &ctx.accounts;
         if left > 0 {
@@ -429,6 +513,15 @@ pub fn handle_close_token_vault(ctx: Context<CloseTokenVault>) -> Result<()> {
             },
             &[seeds],
         ))?;
+    }
+    if record.is_some() {
+        // Same as Anchor's `close = owner`: lamports to the owner, back to the system program, no data.
+        let owner_info = ctx.accounts.owner.to_account_info();
+        let rent = tv_info.lamports();
+        owner_info.add_lamports(rent)?;
+        tv_info.sub_lamports(rent)?;
+        tv_info.assign(&anchor_lang::system_program::ID);
+        tv_info.resize(0)?;
     }
     if by_owner_while_active {
         let now = Clock::get()?.unix_timestamp;
