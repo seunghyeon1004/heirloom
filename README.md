@@ -126,6 +126,10 @@ cd app && npx tsx scripts/devnet-scenario.mts <payer.json>
 # end-to-end test through the generated Kit client on an embedded Surfpool surfnet
 cd app && npm install && npm run test:surfpool
 
+# the real-wallet path: next dev + Playwright's bundled Chromium + a Wallet Standard test wallet,
+# signing every instruction the app exposes (owner, heir and guardian roles) on a surfnet
+npm run test:wallet
+
 # regenerate the TypeScript client after changing the program
 anchor build && (cd app && npm run codegen)
 
@@ -157,7 +161,7 @@ Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vau
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.
 - Clock: unlock and deadline use the validator clock (`Clock::unix_timestamp`), which can drift by seconds to minutes. All windows are long enough for that not to matter, except the 60-second demo interval.
 - The `heartbeat_authority` key can keep the vault alive forever if it keeps signing. Do not hand it to an automated service you do not control.
-- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect and act as the owner ("Use my wallet"). That path is implemented, but it was not tested with a real extension: the test browser had none installed.
+- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect ("Use my wallet") and sign as the owner of its own vault, or as heir or guardian of another. An automated test drives that path with a Wallet Standard test wallet in Playwright's bundled Chromium, both for wallets that sign and for wallets that only sign and send. A run with the real Phantom extension is a manual checklist (`docs/WALLET_TEST.md`) and has not been recorded yet.
 - The handoff guide text is stored only in the browser in this prototype. The chain holds only its SHA-256. A production version would encrypt it to the heirs, store it off-chain, and release it after a claim.
 - The check-in is in-app chat. It does not send email or Telegram reminders yet, and there is no scheduled relay. The `heartbeat_authority` relay key is supported and tested on-chain, but the hosted relay is not wired up.
 - Rate limiting on the API routes is in-memory per server instance (best effort).
