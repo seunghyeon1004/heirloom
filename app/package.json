@@ -11,7 +11,8 @@
     "codegen": "node scripts/codama.mjs",
     "test:wallet": "tsx --test --test-concurrency=1 tests/wallet.e2e.mts",
     "compat:deployed": "tsx scripts/compat-deployed.mts",
-    "typecheck": "tsc --noEmit -p tsconfig.json && eslint --max-warnings 0 tests scripts"
+    "typecheck": "tsc --noEmit -p tsconfig.json && eslint --max-warnings 0 tests scripts",
+    "phantom-check": "tsx scripts/phantom-check.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.6.0",

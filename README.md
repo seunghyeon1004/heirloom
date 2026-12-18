@@ -131,6 +131,11 @@ cd app && npm install && npm run test:surfpool
 # signing every instruction the app exposes (owner, heir and guardian roles) and the relayed check-in on a surfnet
 npm run test:wallet
 
+# local fallback for the Phantom checklist (docs/WALLET_TEST.md; a preview link comes first):
+# the app on http://127.0.0.1:3000 against devnet, relay on, with a throwaway relay fee payer
+# in app/.phantom-check/ (only its address is printed)
+npm run phantom-check
+
 # cross-version check: main and branch clients' cancel and close_settled against the binary
 # deployed on devnet today (read with getAccountInfo, nothing sent) and the branch binary
 npm run compat:deployed

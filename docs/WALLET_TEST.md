@@ -16,9 +16,20 @@ Write the link down in the result block.
 Do not use https://heirloom-nine-gray.vercel.app for this test until `grant-scope` is merged and
 deployed: the wallet fixes are not there yet.
 
-Fallback, only if no preview link arrives: in `app/`, run `npm install` and `npm run dev`, and
-open http://localhost:3000 instead (it talks to devnet). "Add test SOL" then works only if
-`app/.env.local` has `FAUCET_SECRET_KEY`; otherwise use the faucet links below.
+Fallback, only if no preview link arrives (needs a terminal and Node):
+
+```
+cd app && npm install && npm run phantom-check
+```
+
+It starts the `grant-scope` app on http://127.0.0.1:3000 against devnet and switches on the
+e-mail check-in relay for local testing. On the first run it makes a throwaway relay fee-payer
+key in `app/.phantom-check/` (gitignored; the secret is never printed) and prints only that
+key's public address and balance. Fund that address once with 0.1 devnet SOL at
+https://faucet.solana.com (choose Devnet); the script says when the funds arrive. Leave the
+terminal open during the test; Ctrl-C stops the app. To throw the relay key away afterwards,
+delete `app/.phantom-check/`. "Add test SOL" works locally only if `app/.env.local` has
+`FAUCET_SECRET_KEY`; otherwise use the faucet links below.
 
 ## Before you start (2 minutes)
 
