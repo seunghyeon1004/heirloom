@@ -16,7 +16,7 @@ import {
   ixHeartbeat,
   ixClaim,
   ixGuardianPause,
-  ixCancel,
+  ixsCancel,
   ixSetGuideHash,
   ixCloseSettled,
   type VaultSnapshot,
@@ -825,7 +825,8 @@ function Funds({ me, view, pending, setPending, done }: PanelProps & { snap: Vau
       title: kind === 'deposit' ? 'Add SOL to the vault' : kind === 'withdraw' ? 'Take SOL back out' : 'Close the vault and take everything back',
       signer: me,
       confirmLabel: kind === 'deposit' ? 'Sign deposit' : kind === 'withdraw' ? 'Sign withdrawal' : 'Sign and close',
-      build: async () => [kind === 'deposit' ? await ixDeposit(me, amount!) : kind === 'withdraw' ? await ixWithdraw(me, amount!) : await ixCancel(me)],
+      build: async () =>
+        kind === 'cancel' ? await ixsCancel(rpc, me) : [kind === 'deposit' ? await ixDeposit(me, amount!) : await ixWithdraw(me, amount!)],
       rows: [
         ['Program', `Heirloom ${kind}`],
         ['Amount', kind === 'cancel' ? `${formatSol(view.pot)} SOL plus the account rent` : `${amt} SOL`],

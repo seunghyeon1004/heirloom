@@ -26,6 +26,8 @@ import {
   getInitializeInstructionAsync,
   getWithdrawInstructionAsync,
   getCancelInstructionAsync,
+  getCloseTokenVaultInstructionAsync,
+  findCloseTokenVaultTokenVaultPda,
   getSetGuideHashInstructionAsync,
   USDC_MINT,
   type Vault,
@@ -44,7 +46,7 @@ export async function vaultUsdcAccount(vault: Address): Promise<Address> {
   return ata;
 }
 
-export { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus };
+export { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus, USDC_MINT };
 export type { Vault };
 
 export async function vaultAddress(owner: Address): Promise<Address> {
@@ -147,6 +149,22 @@ export async function ixWithdraw(owner: TransactionSigner, lamports: bigint) {
 export async function ixCancel(owner: TransactionSigner) {
   const vault = await vaultAddress(owner.address);
   return getCancelInstructionAsync({ owner, vault, vaultToken: await vaultUsdcAccount(vault) });
+}
+
+/**
+ * What the Cancel button sends. `cancel` refuses while a token vault record exists or the
+ * vault's USDC account holds tokens (anyone can send USDC there), so when either account
+ * exists the owner first runs `close_token_vault` in the same transaction: it moves any USDC
+ * to the owner's USDC account (created if needed) and closes both token accounts.
+ */
+export async function ixsCancel(rpc: Rpc<GetAccountInfoApi>, owner: TransactionSigner) {
+  const vault = await vaultAddress(owner.address);
+  const vaultToken = await vaultUsdcAccount(vault);
+  const [tokenVault] = await findCloseTokenVaultTokenVaultPda({ vault, mint: USDC_MINT });
+  const [record, ata] = await Promise.all([fetchEncodedAccount(rpc, tokenVault), fetchEncodedAccount(rpc, vaultToken)]);
+  const cancel = await getCancelInstructionAsync({ owner, vault, vaultToken });
+  if (!record.exists && !ata.exists) return [cancel];
+  return [await getCloseTokenVaultInstructionAsync({ caller: owner, vault, owner: owner.address, tokenVault, vaultToken }), cancel];
 }
 
 export async function ixSetGuideHash(owner: TransactionSigner, hash: Uint8Array) {
