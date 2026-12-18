@@ -2,7 +2,7 @@
 
 Status: internal review (AI-assisted, Solana auditor checklist), not a paid audit. Devnet only.
 Date: 2026-12-10, updated 2026-12-11 after an independent audit (9/10, no Critical, High or Medium). Program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`, Anchor 1.2.1.
-Scope of the review and of that independent audit: the SOL-only program on `main`. The independent audit read commit `41520e1`; its findings were fixed in the commits up to `f8b3ca7`, the source of the deployed binary. It did **not** see anything on branch `grant-scope`: no token code (`tokens.rs`), not the token accounts added to `cancel` and `close_settled`, and not the change to `sweep_unclaimed`. Also in scope: the dependency tree and the Kit client helpers in `app/src/lib/heirloom.ts`.
+Scope of the review and of that independent audit: the SOL-only program on `main`. The independent audit worked on the code as of the 2026-12-11 docs commit (`41520e1`, the commit its Low finding cites); its findings were fixed in the commits up to `f8b3ca7`, the source of the deployed binary. It did **not** see anything on branch `grant-scope`: no token code (`tokens.rs`), not the token accounts added to `cancel` and `close_settled`, and not the change to `sweep_unclaimed`. Also in scope: the dependency tree and the Kit client helpers in `app/src/lib/heirloom.ts`.
 
 2026-12-18: the USDC token vault (branch `grant-scope`) is reviewed in [its own section](#usdc-token-vault-branch-grant-scope-not-deployed). **It is not deployed**, and its review is internal and AI-assisted only (see that section). The deployment facts below describe the program on devnet today, which has no token support.
 
@@ -254,7 +254,7 @@ Design and go decision: `docs/USDC_DECISION.md`. Code: `programs/heirloom/src/in
 
 ### Internal audit of the token vault (2026-12-18)
 
-Two internal AI-assisted reviews of the token diff, read only. No Critical or High. Every finding below has a regression test that failed on the program before the fix (commit `c75b70b`, 8 of 9 red) and passes after it (`c5fc01a`).
+Two internal AI-assisted reviews of the token diff, read only. No Critical or High. Regression tests were committed red first: at `c75b70b`, 8 of the 9 `audit_` tests fail on the old program (all except `audit_a_partly_claimed_token_vault_cannot_be_closed_and_reopened`, a guard that already held), and all pass at `c5fc01a`. Repro: `git checkout c75b70b && anchor build && cargo test --release --test token audit_`. F7 was found while fixing and its test was written with the fix; its red evidence is mutation M7 below. I1 is documentation only.
 
 | ID | Severity | Finding | Fix | Test |
 |---|---|---|---|---|
@@ -264,11 +264,14 @@ Two internal AI-assisted reviews of the token diff, read only. No Critical or Hi
 | F3 | Medium/Low | The sweep skips a claimed payee whose ATA is missing or frozen, settles, and the skipped amount goes to the owner on close | The amount is kept in `TokenVault.pending[i]`; the heir pulls it with `token_claim` to any account; no settle while anything is pending; the last pull also takes later arrivals, so the ATA is empty at settlement; the sweep runs once (`AlreadySwept`) | `audit_f3_a_frozen_payee_keeps_the_amount_and_pulls_it_later`, `audit_f3_a_payee_without_an_ata_keeps_the_amount` |
 | F4 | Low | A zero-balance token vault the owner never closed blocks `close_settled` until every heir makes a zero claim or a year passes | Anyone may close the token vault once the parent is not Active and its ATA is empty | `audit_f4_anyone_closes_an_empty_token_vault_once_claims_have_started` |
 | F7 | Low | (found while fixing F2) A record created after the vault's deadline (tokens arriving late) could be swept right after its first claim, so the first claimer took the other heirs' shares | The token sweep opens one claim window after the record's first token claim (`TokenVault.first_claim_at`), never earlier than the vault's deadline | `a_late_token_record_gets_its_own_claim_window` |
+| F8 | Medium | **Open, not fixed.** SOL twin of F7, reachable only through token-first claims: heirs claim only tokens, the vault's deadline (a year after that first claim) passes, then the first heir to claim SOL can run `sweep_unclaimed` at once and is paid the co-heirs' SOL shares, who never had a window after it | Proposed: count the SOL sweep window from the first SOL claim, never earlier than the vault deadline. Needs a new timestamp, and `Vault` cannot grow (deployed layout, 371 bytes), so it must reuse a field or live in another account. Changes SOL deadline semantics, so it is left for review | `open_f8_first_sol_claim_after_the_deadline_cannot_sweep_the_co_heirs_share_at_once` (`#[ignore]`, red with `--ignored`) |
 | I1 | Info | Tokens sent between claims go to the last claimer, as with SOL | Documented | `token_shares_split_60_40_and_the_last_heir_gets_dust_and_late_tokens` |
 
 The auditors' own proof tests were lost before they could be ported (deleted by mistake with a shared scratch folder); the regressions above were written from the finding descriptions.
 
-**Third-party dust (design constraint).** A stranger can send USDC to the vault's ATA at any moment, creating the ATA if needed. (a) It cannot permanently block `cancel`: the owner runs `close_token_vault` and `cancel` in one transaction, with or without a record (test `audit_dust_cannot_block_cancel_the_owner_drains_and_cancels_in_one_transaction`, and fuzz liveness check 0 on every step). (b) It cannot move anything owed to heirs elsewhere: dust before the snapshot is shared out, dust between claims goes to the last claimer or the last pending payout, and only dust that arrives after the token vault settled can reach the owner (fuzz invariant 23). The trade-off we chose: (b) over (a) for `close_settled`. Tokens that nobody claimed, dust included, keep the parent open until an heir claims them, or until the token sweep a year after the first token claim. That costs only the parent's rent (about 0.0035 SOL). Letting anyone settle them would send heirs' tokens to the owner, which is F1.
+**Third-party dust (design constraint).** A stranger can send USDC to the vault's ATA at any moment, creating the ATA if needed. (a) It cannot permanently block `cancel`: the owner runs `close_token_vault` and `cancel` in one transaction, with or without a record (test `audit_dust_cannot_block_cancel_the_owner_drains_and_cancels_in_one_transaction`, and fuzz liveness check 0 on every step). (b) It cannot move anything owed to heirs elsewhere: dust before the snapshot is shared out, dust between claims goes to the last claimer or the last pending payout, and only dust that arrives after the token vault settled can reach the owner (fuzz invariant 23). The trade-off we chose: (b) over (a) for `close_settled`. Tokens that nobody claimed, dust included, keep the parent open until an heir claims them, or until the token sweep a year after the first token claim. That costs only the parent's rent (about 0.0035 SOL). Letting anyone settle them would send heirs' tokens to the owner, which is F1. Plainly: any vault, even one that never held USDC, can have `close_settled` blocked by one micro-USDC sent to its ATA after claims start. Unblocking it needs an heir to `token_claim`, which pays the record's rent, and that rent later goes to the owner, so in practice it may stay blocked. Only the owner's rent is at stake.
+
+Not done: the app's Cancel button sends `cancel` alone. With dust in the vault's ATA it fails with `TokenBalanceInVault`; the program accepts `close_token_vault` plus `cancel` in one transaction (tested), but the app does not build that transaction yet.
 
 Review points and how each is enforced:
 
@@ -332,7 +335,7 @@ Client compatibility: `cancel` and `close_settled` gained two last accounts, the
 | branch | main (2 accounts) | fails: `AnchorError caused by account: token_vault. Error Code: AccountNotEnoughKeys. Error Number: 3005` | same failure |
 | branch | branch (4 accounts) | OK | OK |
 
-(Rerun after the audit fixes, branch client `c5fc01a`.)
+(Rerun after the audit fixes, with the regenerated client committed as `af9091f`; the script labels it with the HEAD it ran on, `c5fc01a`.)
 
 So the regenerated app can be deployed before the program upgrade. The old app must not stay live after it: its cancel and close buttons would fail with error 3005, and no funds move.
 
@@ -377,6 +380,7 @@ Client compatibility: `claim` gained the `recipient` account, so the old client'
 - `MIN_INTERVAL_SECS = 60` and a zero grace period exist for live demos. **Mainnet blocker**: raise the floor to days.
 - No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority (the verifiable build is already in place).
 - Deployed program: native SOL only. The USDC token vault (one allowlisted mint, devnet USDC) is on branch `grant-scope` and not deployed; internal AI-assisted review only. Accepted risk: Circle's freeze authority over USDC can freeze the vault's token account (then no token can move, and the parent vault can never be closed, so about 0.0035 SOL of rent stays locked) and the owner's token account (then the owner cannot drain the token side to cancel until it is unfrozen).
+- Open finding F8 (above): after token-only claims and the vault deadline, the first SOL claimer can sweep the co-heirs' SOL at once.
 - A claim of either asset starts the SOL window. An asset nobody has claimed cannot be swept: it stays claimable by the heirs, and the parent's rent stays locked until they do. The app has no USDC screens yet.
 - If no heir ever claims, funds stay in the vault.
 - One vault per owner.

@@ -998,3 +998,25 @@ fn account_layout_sizes() {
     assert_eq!(8 + Vault::INIT_SPACE, 371);
     assert_eq!(8 + TokenVault::INIT_SPACE, 140);
 }
+
+/// OPEN finding F8 (SOL twin of F7), not fixed on this branch: heirs claim only tokens, the
+/// vault's deadline passes, then the first SOL claimer sweeps at once and takes the co-heir's
+/// share. Red on purpose; run with `--ignored`. See docs/SECURITY_REVIEW.md.
+#[test]
+#[ignore = "open finding F8, fix needs review (SOL deadline semantics)"]
+fn open_f8_first_sol_claim_after_the_deadline_cannot_sweep_the_co_heirs_share_at_once() {
+    let mut env = Env::with_tokens();
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    env.set_time(env.vault().paused_until + WINDOW + 10);
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    let s = env.stranger.insecure_clone();
+    assert!(
+        env.send(env.sol_sweep_ix(&[a.pubkey()]), &s).is_err(),
+        "B never had a window to claim SOL after the first SOL claim, yet the sweep paid B's 40% to A"
+    );
+}

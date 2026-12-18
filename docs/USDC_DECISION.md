@@ -79,7 +79,8 @@ are derived on-chain.
   all. Until the 12/18 audit fixes, the SOL sweep then settled with nobody paid and
   `close_settled` sent the SOL to the owner's address; unclaimed tokens went the same way. Now
   both sweeps refuse while nobody has claimed that asset, so it stays claimable by the heirs.
-  The cost: the parent's rent stays locked until an heir claims.
+  The cost: the parent's rent stays locked until an heir claims. Still open (F8 in the security
+  review): once the vault deadline has passed, the first SOL claimer can sweep at once.
 - **A bigger program.** The `.so` grows (220,864 bytes today). The devnet program account may
   need `solana program extend` before the upgrade. Measured before Gate 2.
 - **New account lists for `cancel` and `close_settled`.** Clients built before this change
