@@ -32,7 +32,7 @@ where the new account lists require it (`cancel`, `close_settled`).
     vault record exists, the claim creates it (a `payer` signer, usually the heir, pays its rent).
     An heir the sweep could not pay takes that pending amount with `token_claim` too.
   - `token_sweep_unclaimed`: permissionless, one claim window (a year) after the first token claim,
-    and never before the SOL deadline. Refused while nobody has claimed tokens: then the tokens
+    (a later first SOL claim does not move it; the SOL window counts from that SOL claim). Refused while nobody has claimed tokens: then the tokens
     stay claimable by the heirs. The remainder goes pro rata to the heirs who claimed tokens, paid
     to their ATAs. A payee whose ATA is missing, frozen or not theirs is not paid: the amount is
     kept for that heir (`pending`), and the token vault settles only when nothing is pending.
@@ -79,8 +79,8 @@ are derived on-chain.
   all. Until the 12/18 audit fixes, the SOL sweep then settled with nobody paid and
   `close_settled` sent the SOL to the owner's address; unclaimed tokens went the same way. Now
   both sweeps refuse while nobody has claimed that asset, so it stays claimable by the heirs.
-  The cost: the parent's rent stays locked until an heir claims. Still open (F8 in the security
-  review): once the vault deadline has passed, the first SOL claimer can sweep at once.
+  The cost: the parent's rent stays locked until an heir claims. And the SOL window counts from
+  the first SOL claim (F8), so a token-first start cannot shorten the co-heirs' time to claim SOL.
 - **A bigger program.** The `.so` grows (220,864 bytes today). The devnet program account may
   need `solana program extend` before the upgrade. Measured before Gate 2.
 - **New account lists for `cancel` and `close_settled`.** Clients built before this change
@@ -97,7 +97,7 @@ are derived on-chain.
 
 ## Estimate and stopping point
 
-About 400 lines of program, 25 LiteSVM tests (happy paths, every attack path and the old-layout
+About 400 lines of program, 27 token LiteSVM tests (happy paths, every attack path and the old-layout
 compatibility case), plus token operations and the invariants above in the proptest model. The
 stopping point for this job: everything green locally, fuzz run on release, and a diff summary sent
 for review. **No devnet upgrade** until Gate 2.
