@@ -107,7 +107,7 @@ stateDiagram-v2
 Requirements: Rust (the toolchain is pinned in `rust-toolchain.toml`), Solana CLI 4.x, Anchor CLI 1.2.1, Node 20.18+ and Surfpool 1.5.
 
 ```bash
-# program + 39 LiteSVM tests + the property-based fuzz test (256 random sequences)
+# program + 39 LiteSVM tests + 16 USDC tests + the property-based fuzz test (256 random sequences)
 NO_DNA=1 anchor test --skip-deploy   # Anchor.toml targets devnet; --skip-deploy keeps tests local
 
 # longer fuzz run (release build is about 8x faster)
@@ -123,11 +123,12 @@ solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiW
 # full scenario on devnet with a funded throwaway key: create, deposit, wait 60 s, claim with recipient, close
 cd app && npx tsx scripts/devnet-scenario.mts <payer.json>
 
-# end-to-end test through the generated Kit client on an embedded Surfpool surfnet
+# end-to-end test through the generated Kit client on an embedded Surfpool surfnet,
+# plus the e-mail check-in relay's abuse tests (docs/RELAY.md)
 cd app && npm install && npm run test:surfpool
 
 # the real-wallet path: next dev + Playwright's bundled Chromium + a Wallet Standard test wallet,
-# signing every instruction the app exposes (owner, heir and guardian roles) on a surfnet
+# signing every instruction the app exposes (owner, heir and guardian roles) and the relayed check-in on a surfnet
 npm run test:wallet
 
 # regenerate the TypeScript client after changing the program
@@ -149,13 +150,16 @@ solana program deploy target/deploy/heirloom.so --program-id .keys/program-keypa
 
 Test coverage (`programs/heirloom/tests/vault.rs`): config storage; bad shares, zero share, duplicate heir, owner as heir, too many heirs, interval and grace bounds, re-initialisation; withdraw limits and rent floor; non-owner withdraw and deposit; heartbeat by the owner and relay vs. strangers; the relay cannot withdraw, update or cancel; the exact unlock boundary (t-1 fails, t succeeds); the 60/40 split with odd lamports, double claim, non-heir and settled; owner and guardian powers ending after the first claim; owner activity reviving an expired but unclaimed vault; stray lamports going to the last heir; guardian pause bounds, count and inability to move funds; heartbeat clearing pauses; update validation; guide hash owner-only; cancel refund and re-create; a fake vault owned by another program; five heirs claiming in any order with an exact total; a 1 bps heir with an empty wallet claiming through a funded recipient (first and last claimer); recipient rules (not the vault, not a program, heir must sign); the claim deadline (t-1 refused, t allowed, counted from the first claim), sweep account-list checks (missing, reordered, unclaimed, stranger, read-only), the pro-rata sweep, sweep payouts that do not depend on a co-heir's wallet balance, a sweep that settles even when no claimed heir can receive; off-curve (PDA) heir keys rejected; `close_settled` only when settled, rent to the owner only, then re-create; a vault written byte-for-byte in the deployed 371-byte layout running heartbeat, claims, sweep and close on the new program; the vault PDA as heir; for every instruction, a vault owned by another program, at a non-PDA address, with a wrong discriminator or read-only, and a missing or wrong signer; a fake system program, unknown and truncated instruction data; compute units per instruction (all under 15,000 CU, measured in `docs/SECURITY_REVIEW.md`).
 
+USDC tests (`programs/heirloom/tests/token.rs`, branch `grant-scope`, not deployed): the token vault and its ATA created on deposit, which counts as a check-in; only the allowlisted mint and the classic Token program; strangers and foreign token accounts refused; no token claim before the unlock; a token-first claim freezing SOL exactly like a SOL-first claim; every owner and guardian power gone after a token claim; the 60/40 token split with dust and late tokens to the last heir; recipient rules (frozen ATA, wrong mint, the vault's ATA, heir signature); `cancel` and `close_settled` refused while the token vault exists; closing by the owner while active and by anyone once settled; the token sweep (deadline, account list, frozen payee skipped); the cases where nobody claims tokens and where nobody claims SOL; fake token vault and fake vault token account; compute units (the token instructions use more than the SOL ones: up to 39,444 CU for a first deposit that creates the token accounts).
+
 Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vault (1 to 5 heirs with lopsided shares, some heirs with empty wallets, tiny to large pots) and up to 60 random instructions from every entry point, including stray transfers and big clock jumps. A reference model checks the invariants listed in `docs/SECURITY_REVIEW.md` after every step, and on a copy of the chain it checks that every heir can still claim and that the vault can still settle if only one heir ever shows up. Five injected bugs (see the review) were each caught. Two one-hour release runs (340,000 cases, 10.2 million steps) found no invariant break.
 
 ## Honest limitations
 
 - Devnet prototype, with no audit. Do not use it with real funds.
 - Liveness is a heuristic. A missed check-in does not prove death, and the grace period, guardian pause and owner's power to revive (any owner action before the first claim) exist to limit false unlocks. The flip side is that an owner who can still sign can always stop the inheritance before the first claim.
-- Native SOL only. SPL tokens (for example USDC) are not supported yet.
+- The e-mail check-in relay (fee payer only, `docs/RELAY.md`) is built and tested on branch `grant-scope`, but it is off: it needs a mail API account, a funded devnet fee-payer key and a shared KV store, none of which exist yet.
+- The deployed program holds native SOL only. USDC (one allowlisted mint, devnet USDC, classic SPL Token) is built and tested on branch `grant-scope` but not deployed, and the app has no USDC screens yet. Circle's freeze authority over USDC is an accepted risk: see `docs/USDC_DECISION.md`.
 - One vault per owner (the PDA is keyed by the owner). A settled vault can be closed with `close_settled` to return its rent and free the PDA.
 - `MIN_INTERVAL_SECS = 60` and a zero grace period are allowed so the demo can unlock in a minute. That is a mainnet blocker: a production build needs a floor of days (for example 7 days interval, non-zero grace).
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.

@@ -4,6 +4,8 @@ Status: internal review (AI-assisted, Solana auditor checklist), not a paid audi
 Date: 2026-12-10, updated 2026-12-11 after an independent audit (9/10, no Critical, High or Medium). Program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`, Anchor 1.2.1.
 Scope: every instruction in `programs/heirloom/src`, the dependency tree, and the Kit client helpers in `app/src/lib/heirloom.ts`.
 
+2026-12-18: the USDC token vault (branch `grant-scope`) is reviewed in [its own section](#usdc-token-vault-branch-grant-scope-not-deployed). **It is not deployed.** The deployment facts below describe the program on devnet today, which has no token support.
+
 ## Deployment facts
 
 | Item | Value |
@@ -244,6 +246,56 @@ Mutation check (2,000 cases each, the injected bug reverted after each run):
 | Non-last share computed on the live balance instead of the snapshot | invariant 1 |
 | `set_guide_hash` writes `claimed_total` | invariant 9 |
 
+## USDC token vault (branch `grant-scope`, not deployed)
+
+Design and go decision: `docs/USDC_DECISION.md`. Code: `programs/heirloom/src/instructions/tokens.rs`. Tests: `programs/heirloom/tests/token.rs` (16 LiteSVM tests) and the token operations in `fuzz.rs`.
+
+Review points and how each is enforced:
+
+- One mint only: `address = USDC_MINT` on every token instruction (devnet USDC, `4zMMC9...DncDU`, checked against Circle's list and on-chain on 12/18: classic SPL Token, 6 decimals, freeze authority set). `Program<Token>` and `Account<TokenAccount>` pin the classic program; passing Token-2022 is refused (test).
+- The vault's tokens sit in the ATA of the vault PDA (`associated_token::authority = vault`), checked on every instruction. A token account owned by the vault PDA but not its ATA is refused (test). The program never sets a delegate or close authority, and never changes the owner.
+- The first claim of any asset runs `begin_claiming`, the same code the SOL claim uses: it checks the unlock, freezes the SOL snapshot and records the first-claim time. Test `a_token_first_claim_freezes_sol_exactly_like_a_sol_first_claim`, and fuzz invariant 16 checks it on every token-first claim.
+- Owner powers end for every asset at once: token deposit, withdraw and the owner's close require the parent to be Active (test, and fuzz invariant 14).
+- Recipient of a token claim: any token account of the mint except the vault's ATA. Anchor already refuses the duplicate writable account, and an explicit check backs it up. The heir signs. This is a deliberate change from the plan's "heir ATA only", to match the SOL `recipient` fix (H-1): a heir with a frozen ATA can still claim.
+- The sweep pays only the ATAs of the heirs who claimed tokens, derived on-chain and checked one for one. It skips a missing, frozen or foreign account (test), so a frozen payee can never block settlement.
+- `cancel` and `close_settled` take the token vault PDA (seeds checked) and refuse while it holds data (tests, and fuzz invariant 19). A settled token vault can be closed by anyone. Leftover tokens go to the owner's ATA, created if needed and paid by the caller. Rent goes back to the owner.
+
+Additional invariants, checked after every fuzz step:
+
+15. Token conservation: the sum over every token account in the world (owner, payer, bank, the vault's ATA, every heir ATA) never changes.
+16. A token claim always leaves the parent in Claiming or Settled. If the parent was Active, the SOL snapshot equals the SOL withdrawable at that moment and the first-claim time is now.
+17. A non-last token claim pays exactly `floor(token_snapshot * bps / 10000)` (model). The last one pays the whole remaining balance, which includes tokens sent after the snapshot. After the token vault leaves Active, the vault ATA balance equals the model's figure exactly (snapshot minus payouts plus strays).
+18. A token claim needs the parent unlocked, the token vault not Settled and the heir's bit clear. Non-heirs never succeed. A recipient that is missing, frozen (with a non-zero share) or the vault's ATA fails, and the failure changes nothing.
+19. `cancel` succeeds only while Active **and** with no token vault. `close_settled` succeeds only when Settled **and** with no token vault. `close_token_vault` succeeds only for the owner while Active, or for anyone once Settled, and moves the whole ATA balance to the owner.
+20. Token status only moves forward. `claimed_total` equals what was paid. The vault ATA keeps the vault PDA as owner and USDC as mint. A token vault never exists without its parent vault.
+21. Token liveness, on forks: if every heir shows up, every token share can be claimed (to the heir's ATA, or to a funded account if that ATA is missing or frozen). The token vault then settles and closes, and the parent closes after it. If only one heir claims SOL, the token vault still settles through `token_sweep_unclaimed` after the deadline, and everything closes.
+
+Mutation check (400 release cases each, each injected bug reverted after its run):
+
+| Injected bug | Unit tests | Fuzz |
+|---|---|---|
+| A token claim moves the parent to Claiming without the SOL snapshot and first-claim time | 5 fail | liveness: the vault can never be closed |
+| A non-last token share computed on the live balance instead of the snapshot | pass (missed) | invariant 17 |
+| `close_settled` ignores the token vault | 1 fails | invariant 19 |
+| `token_withdraw` allowed after the first claim | 1 fails | invariant 14/19 |
+| Token sweep gives the last payee the whole balance instead of the remainder | pass (missed) | liveness: the sweep fails with "insufficient funds" |
+
+Compute units (LiteSVM, release build): `token_deposit` 39,444 when it creates the token vault and ATA, 20,068 after that; `token_withdraw` 14,147; `token_claim` 17,237 (first claim); `token_sweep_unclaimed` 14,373 with one payee; `close_token_vault` 18,972.
+
+Program size: the `.so` grows from 220,864 to 344,760 bytes (anchor-spl and the token CPIs). The devnet program account needs `solana program extend` before this upgrade.
+
+Client compatibility: `cancel` and `close_settled` gained a last account, the token vault PDA. A client built before this change fails against the upgraded program. Anchor ignores extra trailing accounts, so the regenerated client should also work against the program deployed today. That follows from how Anchor parses accounts; it has not been run against the deployed binary. If it holds, the app can be redeployed before the program upgrade.
+
+Fuzz runs with the token ops (release build, `PROPTEST_CASES=N cargo test --release --test fuzz random -- --nocapture`):
+
+| Cases | Steps | Time | Result |
+|---|---|---|---|
+| 256 (default) | | | pass |
+| 1,000 | 30,087 | 54.2 s | pass |
+| 20,000 | 604,628 | 1,036.5 s | pass |
+
+State-changing steps in the 20,000-case run: deposit 21,597, withdraw 9,469, heartbeat 5,032, pause 18,549, claim 10,505, update 9,081, guide 9,607, advance 78,437, stray 26,012, cancel 935, sweep 1,041, close 234, t_deposit 4,826, t_withdraw 2,717, t_claim 3,672, t_sweep 696, t_close 3,266, t_stray 7,910.
+
 ## Layout compatibility
 
 The `Vault` struct is unchanged: same fields, same order, 371 bytes. New state was avoided: the first-claim time reuses `paused_until`, which is meaningless after the first claim (no pause can happen once Claiming, and `unlock_at()` stays at or before the first claim). New error codes were appended, so existing codes keep their numbers. `vaults_written_by_the_deployed_program_still_work` builds a vault byte by byte in the deployed layout (five heirs, the tightest case), loads it with the new program and runs heartbeat, claims, sweep and close on it.
@@ -265,6 +317,7 @@ Client compatibility: `claim` gained the `recipient` account, so the old client'
 
 - `MIN_INTERVAL_SECS = 60` and a zero grace period exist for live demos. **Mainnet blocker**: raise the floor to days.
 - No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority (the verifiable build is already in place).
-- Native SOL only. USDC is planned with its own per-mint PDA; the USDC mint's freeze authority is a risk to write down then, not relevant now.
+- Deployed program: native SOL only. The USDC token vault (one allowlisted mint, devnet USDC) is on branch `grant-scope` and not deployed. Accepted risk: Circle's freeze authority over USDC can freeze the vault's token account. Then no token can move, and the parent vault can never be closed, so about 0.0035 SOL of rent stays locked.
+- A claim of either asset starts the one-year window for both. If heirs claim only tokens and nobody claims SOL within the year, the SOL sweep pays nobody, and `close_settled` returns the SOL to the owner's address. Unclaimed tokens go the same way through `close_token_vault`. The app has no USDC screens yet.
 - If no heir ever claims, funds stay in the vault.
 - One vault per owner.
