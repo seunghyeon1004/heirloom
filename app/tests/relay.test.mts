@@ -13,7 +13,6 @@ import {
   generateKeyPair,
   generateKeyPairSigner,
   getAddressFromPublicKey,
-  getBase64EncodedWireTransaction,
   getTransactionEncoder,
   partiallySignTransactionMessageWithSigners,
   pipe,

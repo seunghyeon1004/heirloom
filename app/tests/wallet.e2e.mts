@@ -276,19 +276,20 @@ test('the e-mail check-in link: the wallet signs the heartbeat, the relay pays t
     const before = Number((await vault(wallet.address))!.data.lastHeartbeat);
     client.surfnet.timeTravelToTimestamp((before + 40) * 1000);
 
-    // What the reminder e-mail job would do: mint a one-time link bound to this owner.
-    const res = await fetch(`${BASE}/api/relay/dev-link`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ owner: wallet.address }),
-    });
-    assert.equal(res.status, 200);
-    const { path: linkPath } = (await res.json()) as { path: string };
-
+    // What the reminder e-mail job would do, through the test-server button: a one-time link
+    // bound to this owner.
     const sol0 = (await client.rpc.getBalance(wallet.address).send()).value;
     const relay0 = (await client.rpc.getBalance(relaySigner.address).send()).value;
-    await page.goto(BASE + linkPath);
-    await page.getByText('Check in to your Heirloom vault').waitFor();
+    await page.goto(BASE + '/checkin');
+    const make = page.getByRole('button', { name: 'Make a test check-in link' });
+    await make.or(page.getByRole('button', { name: 'Use my wallet' })).first().waitFor();
+    if (!(await make.isVisible())) {
+      await page.getByRole('button', { name: 'Use my wallet' }).click();
+      await page.getByRole('button', { name: wallet.name }).click();
+    }
+    await make.click();
+    await page.waitForURL(/\/checkin\?n=/);
+    await page.getByText('Vault owner').waitFor();
     const sign = page.getByRole('button', { name: 'Sign check-in' });
     const useWallet = page.getByRole('button', { name: 'Use my wallet' });
     await sign.or(useWallet).or(page.locator('.error')).first().waitFor();

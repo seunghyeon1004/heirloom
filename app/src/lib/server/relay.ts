@@ -25,7 +25,12 @@ export function getRelay(): Promise<Relay | null> {
   return g.__heirloomRelay;
 }
 
-/** Links can be minted over HTTP only on a local server that opted in (never on Vercel). */
+/**
+ * Test links can be minted over HTTP only where RELAY_DEV_LINKS=1 was set on purpose, and never
+ * on the production deployment: a local dev server, or a Vercel preview (VERCEL_ENV=preview).
+ */
 export function devLinksEnabled(): boolean {
-  return process.env.RELAY_DEV_LINKS === '1' && process.env.VERCEL !== '1' && process.env.NODE_ENV !== 'production';
+  if (process.env.RELAY_DEV_LINKS !== '1') return false;
+  if (process.env.VERCEL === '1') return process.env.VERCEL_ENV === 'preview';
+  return process.env.NODE_ENV !== 'production';
 }

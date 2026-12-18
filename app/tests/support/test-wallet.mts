@@ -42,7 +42,10 @@ export class TestWallet {
     this.requests.push({
       feature,
       accountKeys: keys,
-      programIds: 'instructions' in msg ? msg.instructions.map((ix) => keys[ix.programAddressIndex]) : [],
+      // Legacy and v0 messages carry `instructions`; v1 does not. Typed explicitly for every TS version.
+      programIds: ((msg as { instructions?: readonly { programAddressIndex: number }[] }).instructions ?? []).map(
+        (ix) => keys[ix.programAddressIndex],
+      ),
     });
     const slot = keys.indexOf(this.address);
     if (slot < 0 || slot >= msg.header.numSignerAccounts) throw new Error('test wallet is not a required signer');

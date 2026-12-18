@@ -27,7 +27,7 @@ import { WalletConnect } from './WalletConnect';
 type Info = { owner: Address; vault: Address; feePayer: Address; expiresAt: number };
 
 export function CheckinRelay() {
-  const [nonce, setNonce] = useState<string | null>(null);
+  const [nonce, setNonce] = useState<string | null | undefined>(undefined);
   const [info, setInfo] = useState<Info | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -38,10 +38,7 @@ export function CheckinRelay() {
   useEffect(() => {
     const n = new URLSearchParams(location.search).get('n');
     setNonce(n);
-    if (!n) {
-      setErr('This page needs the link from your reminder e-mail.');
-      return;
-    }
+    if (!n) return;
     fetch(`/api/relay/link?n=${encodeURIComponent(n)}`)
       .then(async (r) => {
         const j = await r.json().catch(() => ({}));
@@ -52,6 +49,27 @@ export function CheckinRelay() {
   }, []);
 
   const rightWallet = !!signer && !!info && signer.address === info.owner;
+
+  // Test servers only (the route answers 404 elsewhere): make the link the reminder e-mail would carry.
+  async function makeTestLink() {
+    if (!signer) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await fetch('/api/relay/dev-link', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ owner: signer.address }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 404) throw new Error('This page needs the link from your reminder e-mail.');
+      if (!r.ok) throw new Error(j.error ?? 'Could not make a test link.');
+      location.assign(j.path);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  }
 
   async function checkIn() {
     if (!signer || !info || !nonce) return;
@@ -107,6 +125,23 @@ export function CheckinRelay() {
               <dd>{new Date(info.expiresAt).toLocaleString('en-US')}</dd>
             </div>
           </dl>
+        )}
+        {nonce === null && !err && (
+          <div style={{ marginTop: 16 }}>
+            <p className="small muted">
+              No link in the address. On a test server you can make the link a reminder e-mail would carry, for the
+              connected wallet&apos;s vault.
+            </p>
+            <div className="row" style={{ marginTop: 8 }}>
+              {!signer ? (
+                <WalletConnect />
+              ) : (
+                <button className="btn" onClick={makeTestLink} disabled={busy} aria-busy={busy}>
+                  Make a test check-in link
+                </button>
+              )}
+            </div>
+          </div>
         )}
         {sig ? (
           <p className="sim-ok" role="status" style={{ marginTop: 16 }}>

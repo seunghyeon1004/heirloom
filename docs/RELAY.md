@@ -68,9 +68,10 @@ or funded.
 | An e-mail sign-up step | the owner binds an e-mail to their wallet. The owner should sign an off-chain message ("send Heirloom reminders for <owner> to <email>") so nobody can subscribe someone else's address. A confirmation mail is also needed against typos | a small route plus a form; stored in the same KV |
 
 Until these exist, `RELAY_FEE_PAYER_SECRET_KEY` is unset on Vercel. Every relay route answers 503
-and the `/checkin` page says the relay is not configured. For local testing,
-`RELAY_DEV_LINKS=1` enables `POST /api/relay/dev-link`, which mints a link the way the cron job
-would. It is disabled on Vercel and in production builds.
+and the `/checkin` page says the relay is not configured. For testing,
+`RELAY_DEV_LINKS=1` enables `POST /api/relay/dev-link` (the "Make a test check-in link" button on
+`/checkin`), which mints a link the way the cron job would. It works only on a local dev server
+or a Vercel preview (`VERCEL_ENV=preview`), never on production.
 
 ## Limits and honest notes
 

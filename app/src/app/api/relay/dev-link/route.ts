@@ -1,5 +1,5 @@
-// Local testing only: mint a one-time check-in link for an owner, as the reminder e-mail job
-// would. Disabled unless RELAY_DEV_LINKS=1 on a non-production, non-Vercel server.
+// Testing only: mint a one-time check-in link for an owner, as the reminder e-mail job would.
+// Disabled unless RELAY_DEV_LINKS=1 on a local dev server or a Vercel preview; never production.
 import { devLinksEnabled, getRelay } from '@/lib/server/relay';
 import { asAddress, bad } from '@/lib/server/guard';
 
