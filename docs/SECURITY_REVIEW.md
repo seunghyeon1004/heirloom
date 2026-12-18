@@ -346,6 +346,15 @@ Fuzz runs with the token ops (release build, `PROPTEST_CASES=N cargo test --rele
 
 State-changing steps in the 20,000-case run: deposit 21,597, withdraw 9,469, heartbeat 5,032, pause 18,549, claim 10,505, update 9,081, guide 9,607, advance 78,437, stray 26,012, cancel 935, sweep 1,041, close 234, t_deposit 4,826, t_withdraw 2,717, t_claim 3,672, t_sweep 696, t_close 3,266, t_stray 7,910.
 
+After the audit fixes (binary sha256 `e4ab58ad...`), the fuzz test runs two phases in turn: every instruction, then a token endgame phase biased toward the audit paths (awkward recipients, third-party dust, year-long jumps, sweeps and closes). `PROPTEST_CASES=20000 cargo test --release --test fuzz random -- --nocapture`, 2026-12-18:
+
+| Phase | Cases | Steps | Time | Result |
+|---|---|---|---|---|
+| all instructions | 20,000 | 602,593 | 1,422.1 s | pass |
+| token endgame | 20,000 | 601,502 | 1,336.2 s | pass |
+
+Audit paths reached as successful steps (all instructions / endgame): a claim that created the token vault record 615 / 3,774; a sweep that left an amount pending 157 / 1,128; a pull of a pending amount 7 / 295; anyone closing an empty token vault after claims started 0 / 148; dust into a vault ATA with no record 4,549 / 24,910. The liveness forks after every step also exercise the pulls and closes.
+
 ## Layout compatibility
 
 The `Vault` struct is unchanged: same fields, same order, 371 bytes. New state was avoided: the first-claim time reuses `paused_until`, which is meaningless after the first claim (no pause can happen once Claiming, and `unlock_at()` stays at or before the first claim). New error codes were appended, so existing codes keep their numbers. `vaults_written_by_the_deployed_program_still_work` builds a vault byte by byte in the deployed layout (five heirs, the tightest case), loads it with the new program and runs heartbeat, claims, sweep and close on it.
