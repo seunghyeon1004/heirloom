@@ -52,6 +52,7 @@ const branchRev = execFileSync('git', ['-C', ROOT, 'rev-parse', '--short', 'HEAD
 
 type Lib = typeof import('../src/lib/heirloom');
 const branchLib: Lib = await import('../src/lib/heirloom');
+const usdcLib = await import('../src/lib/usdc');
 const mainLib: Lib = await import(path.join(mainDir, 'src/lib/heirloom.ts'));
 const clients: [string, Lib][] = [
   [`main client (${mainRev})`, mainLib],
@@ -119,6 +120,46 @@ for (const [binName, soPath] of binaries) {
         }
         results.push(`${binName.padEnd(16)} ${cliName.padEnd(26)} close_settled ${ix.accounts!.length} accounts  ${out}`);
       }
+    }
+    // The branch app's own buttons on a SOL-only vault, and its USDC check: on a program without
+    // token instructions the USDC controls show "USDC arrives with the next program upgrade".
+    {
+      const hasTokens = await usdcLib.programHasTokens(client.rpc);
+      results.push(`${binName.padEnd(16)} branch app                 USDC controls ${hasTokens ? 'shown (token instructions found)' : 'hidden: "USDC arrives with the next program upgrade"'}`);
+      const owner = await generateKeyPairSigner();
+      const heir = await generateKeyPairSigner();
+      client.surfnet.fundSol(owner.address, 3 * Number(SOL));
+      client.surfnet.fundSol(heir.address, Number(SOL));
+      await client.sendTransaction([
+        await branchLib.ixInitialize({ owner, heirs: [{ key: heir.address, shareBps: 10_000 }], intervalSecs: 90, graceSecs: 30 }),
+        await branchLib.ixDeposit(owner, SOL / 10n),
+      ]);
+      let out: string;
+      try {
+        await client.sendTransaction(await branchLib.ixsCancel(client.rpc, owner));
+        out = (await branchLib.fetchVault(client.rpc, owner.address)) === null ? 'OK' : 'SENT but the vault still exists';
+      } catch (e) {
+        out = `FAILS: ${explain(e)}`;
+      }
+      results.push(`${binName.padEnd(16)} branch app                 Cancel button (SOL-only vault)        ${out}`);
+      const owner2 = await generateKeyPairSigner();
+      client.surfnet.fundSol(owner2.address, 3 * Number(SOL));
+      await client.sendTransaction([
+        await branchLib.ixInitialize({ owner: owner2, heirs: [{ key: heir.address, shareBps: 10_000 }], intervalSecs: 90, graceSecs: 30 }),
+        await branchLib.ixDeposit(owner2, SOL / 10n),
+      ]);
+      const v = (await branchLib.fetchVault(client.rpc, owner2.address))!;
+      client.surfnet.timeTravelToTimestamp((Number(v.data.lastHeartbeat) + 90 + 30 + 5) * 1000);
+      await client.sendTransaction([await branchLib.ixClaim(heir, owner2.address)]);
+      try {
+        const plan = await usdcLib.closeOut(client.rpc, heir, owner2.address);
+        if (plan.blocker) throw new Error(plan.blocker);
+        await client.sendTransaction(plan.ixs);
+        out = (await branchLib.fetchVault(client.rpc, owner2.address)) === null ? `OK (${plan.ixs.length} instruction)` : 'SENT but the vault still exists';
+      } catch (e) {
+        out = `FAILS: ${explain(e)}`;
+      }
+      results.push(`${binName.padEnd(16)} branch app                 Close settled button (SOL-only vault) ${out}`);
     }
   } finally {
     client.surfnet.stop();
