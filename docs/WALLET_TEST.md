@@ -64,6 +64,27 @@ Do not use https://heirloom-nine-gray.vercel.app for this test until `grant-scop
 | 15 | Click **My wallet**, then **Demo Owner's vault**. In **Guardian**, set 1 minute, **Review pause with Claude**, **Sign pause**, approve in Phantom. | Toast "Unlock delayed". "1 of 3 pauses used". |
 | 16 | Wait for the unlock (about 3 minutes), then **Review claim with Claude**, **Sign and claim**, approve. | Toast "Share claimed". Phantom receives 40% of the vault. |
 
+## Optional: e-mail check-in relay, Phantom co-signing (5 minutes, local only)
+
+This checks that Phantom signs a transaction whose fee payer is someone else and returns it
+unchanged. The relay refuses any transaction the wallet changed (see `docs/RELAY.md`). It needs a
+throwaway devnet fee-payer key on your machine. Never use your main key.
+
+Setup: `solana-keygen new --no-bip39-passphrase -o /tmp/relay-test.json`, fund that address with
+0.1 devnet SOL at faucet.solana.com, then start the app with
+`RELAY_FEE_PAYER_SECRET_KEY="$(cat /tmp/relay-test.json)" RELAY_DEV_LINKS=1 npm run dev`.
+
+| # | Do this | You should see |
+|---|---------|----------------|
+| 17 | With a vault owned by your Phantom wallet (steps 4 and 5), run `curl -s -X POST localhost:3000/api/relay/dev-link -H 'content-type: application/json' -d '{"owner":"<your Phantom address>"}'` and open `localhost:3000` plus the returned `path`. | "Check in to your Heirloom vault", your address as vault owner. |
+| 18 | Connect Phantom, click **Sign check-in**, approve. Note the network fee Phantom shows. | Phantom shows no fee for you (or a fee paid by another account). Then "Checked in. The timer starts over from now." and your SOL balance is unchanged. |
+| 19 | Reload the page. | "This check-in link was already used." |
+
+If step 18 says "Refused: accounts must be exactly..." or "only the heartbeat instruction",
+Phantom changed the transaction (for example by adding a compute-budget instruction). Copy the
+message word for word; it decides whether the relay can stay this strict. Delete
+`/tmp/relay-test.json` afterwards.
+
 ## Things to note while testing
 
 - Any Phantom warning text (for example "This transaction could not be simulated" or a
