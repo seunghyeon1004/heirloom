@@ -82,6 +82,14 @@ pub struct Cancel<'info> {
         close = owner,
     )]
     pub vault: Account<'info, Vault>,
+    /// CHECK: the token vault PDA for the allowlisted mint. Must hold no data: never
+    /// created, or closed with `close_token_vault`, so no USDC is left behind.
+    #[account(
+        seeds = [TVAULT_SEED, vault.key().as_ref(), USDC_MINT.as_ref()],
+        bump,
+        constraint = token_vault.data_is_empty() @ HeirloomError::TokenVaultOpen,
+    )]
+    pub token_vault: UncheckedAccount<'info>,
 }
 
 pub fn handle_cancel(ctx: Context<Cancel>) -> Result<()> {

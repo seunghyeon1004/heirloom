@@ -52,4 +52,10 @@ pub enum HeirloomError {
     WrongHeirAccounts,
     #[msg("Vault is not settled yet")]
     VaultNotSettled,
+    #[msg("Only the allowlisted USDC mint is accepted")]
+    MintNotAllowed,
+    #[msg("Close the token vault first: it still exists")]
+    TokenVaultOpen,
+    #[msg("The token vault can only be closed by the owner while active, or by anyone once settled")]
+    TokenVaultNotSettled,
 }

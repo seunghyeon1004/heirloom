@@ -54,6 +54,24 @@ pub struct Vault {
     pub bump: u8,
 }
 
+/// USDC held for a vault. PDA seeds: ["tvault", vault, mint]. The tokens sit in the
+/// associated token account of the vault PDA; this account only keeps the claim accounting,
+/// so `Vault` (and the 371-byte vaults already on devnet) stays unchanged.
+#[account]
+#[derive(InitSpace)]
+pub struct TokenVault {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    /// Active until the first token claim, Claiming after it, Settled when every share is done.
+    pub status: VaultStatus,
+    /// Bit i set = vault.heirs[i] has claimed (or forfeited) their token share.
+    pub claimed_bitmap: u8,
+    /// Token balance frozen at the first token claim; shares are computed on it.
+    pub claim_snapshot: u64,
+    pub claimed_total: u64,
+    pub bump: u8,
+}
+
 impl Vault {
     /// Earliest unix time at which heirs may claim.
     pub fn unlock_at(&self) -> Result<i64> {
@@ -235,5 +253,46 @@ pub struct UnclaimedSwept {
 #[event]
 pub struct VaultClosed {
     pub vault: Pubkey,
+    pub returned: u64,
+}
+
+#[event]
+pub struct TokenDeposited {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct TokenWithdrawn {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct TokenClaimed {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub heir: Pubkey,
+    pub amount: u64,
+    pub settled: bool,
+    pub recipient: Pubkey,
+}
+
+#[event]
+pub struct TokenUnclaimedSwept {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+    pub undelivered: u64,
+    pub forfeited_bitmap: u8,
+}
+
+#[event]
+pub struct TokenVaultClosed {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    /// Tokens sent to the owner's token account on close.
     pub returned: u64,
 }

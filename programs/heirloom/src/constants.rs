@@ -40,3 +40,11 @@ pub const MAX_PAUSES: u8 = 3;
 /// year after the on-chain `Claimed` event.
 #[constant]
 pub const CLAIM_WINDOW_SECS: i64 = 365 * 24 * 60 * 60;
+
+#[constant]
+pub const TVAULT_SEED: &[u8] = b"tvault";
+
+/// The only token mint a vault accepts: Circle's devnet USDC (classic SPL Token, 6 decimals).
+/// Its freeze authority can freeze the vault's token account; see docs/USDC_DECISION.md.
+#[constant]
+pub const USDC_MINT: Pubkey = pubkey!("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");

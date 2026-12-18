@@ -1,0 +1,755 @@
+//! LiteSVM tests for USDC next to SOL: deposit, withdraw, claim, sweep and close of the
+//! token vault, how a token claim ends owner powers for SOL too, and the attack paths.
+//! The mint is written at the allowlisted devnet USDC address with a test authority.
+use {
+    anchor_lang::{
+        prelude::{Clock, Pubkey},
+        solana_program::{instruction::Instruction, program_option::COption, program_pack::Pack, system_program},
+        AccountDeserialize, InstructionData, ToAccountMetas,
+    },
+    anchor_spl::{
+        associated_token::{self, get_associated_token_address},
+        token::spl_token::{
+            self,
+            state::{Account as SplAccount, AccountState, Mint as SplMint},
+        },
+    },
+    heirloom::{state::Heir, TokenVault, Vault, VaultStatus, TVAULT_SEED, USDC_MINT, VAULT_SEED},
+    litesvm::LiteSVM,
+    solana_account::Account,
+    solana_keypair::Keypair,
+    solana_message::{Message, VersionedMessage},
+    solana_signer::Signer,
+    solana_transaction::versioned::VersionedTransaction,
+};
+
+const SOL: u64 = 1_000_000_000;
+const USDC: u64 = 1_000_000;
+const INTERVAL: i64 = 90;
+const GRACE: i64 = 30;
+const WINDOW: i64 = heirloom::CLAIM_WINDOW_SECS;
+
+fn pid() -> Pubkey {
+    heirloom::id()
+}
+fn vault_pda(owner: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[VAULT_SEED, owner.as_ref()], &pid()).0
+}
+fn tvault_pda(vault: &Pubkey, mint: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[TVAULT_SEED, vault.as_ref(), mint.as_ref()], &pid()).0
+}
+fn ata(owner: &Pubkey, mint: &Pubkey) -> Pubkey {
+    get_associated_token_address(owner, mint)
+}
+
+struct Env {
+    svm: LiteSVM,
+    owner: Keypair,
+    heir_a: Keypair,
+    heir_b: Keypair,
+    guardian: Keypair,
+    stranger: Keypair,
+}
+
+impl Env {
+    fn new() -> Self {
+        let mut svm = LiteSVM::new();
+        let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/heirloom.so"));
+        svm.add_program(pid(), bytes).unwrap();
+        let env = Env {
+            svm,
+            owner: Keypair::new(),
+            heir_a: Keypair::new(),
+            heir_b: Keypair::new(),
+            guardian: Keypair::new(),
+            stranger: Keypair::new(),
+        };
+        let mut env = env;
+        for k in [env.owner.pubkey(), env.heir_a.pubkey(), env.heir_b.pubkey(), env.guardian.pubkey(), env.stranger.pubkey()] {
+            env.svm.airdrop(&k, 10 * SOL).unwrap();
+        }
+        env.write_mint(&USDC_MINT);
+        env.set_time(1_700_000_000);
+        env
+    }
+
+    fn write_mint(&mut self, at: &Pubkey) {
+        let mut data = vec![0u8; SplMint::LEN];
+        SplMint::pack(
+            SplMint {
+                mint_authority: COption::Some(Pubkey::new_unique()),
+                supply: 1_000_000 * USDC,
+                decimals: 6,
+                is_initialized: true,
+                freeze_authority: COption::Some(Pubkey::new_unique()),
+            },
+            &mut data,
+        )
+        .unwrap();
+        let lamports = self.svm.minimum_balance_for_rent_exemption(data.len());
+        self.svm
+            .set_account(*at, Account { lamports, data, owner: spl_token::ID, executable: false, rent_epoch: 0 })
+            .unwrap();
+    }
+
+    /// Write a token account directly (as if created and funded earlier).
+    fn write_token(&mut self, at: Pubkey, mint: &Pubkey, owner: &Pubkey, amount: u64, frozen: bool) {
+        let mut data = vec![0u8; SplAccount::LEN];
+        SplAccount::pack(
+            SplAccount {
+                mint: *mint,
+                owner: *owner,
+                amount,
+                delegate: COption::None,
+                state: if frozen { AccountState::Frozen } else { AccountState::Initialized },
+                is_native: COption::None,
+                delegated_amount: 0,
+                close_authority: COption::None,
+            },
+            &mut data,
+        )
+        .unwrap();
+        let lamports = self.svm.minimum_balance_for_rent_exemption(data.len());
+        self.svm
+            .set_account(at, Account { lamports, data, owner: spl_token::ID, executable: false, rent_epoch: 0 })
+            .unwrap();
+    }
+
+    /// Give `owner` an ATA with `amount` USDC.
+    fn fund_usdc(&mut self, owner: &Pubkey, amount: u64) -> Pubkey {
+        let a = ata(owner, &USDC_MINT);
+        self.write_token(a, &USDC_MINT, owner, amount, false);
+        a
+    }
+
+    fn token_balance(&self, k: &Pubkey) -> u64 {
+        self.svm
+            .get_account(k)
+            .filter(|a| a.owner == spl_token::ID && a.data.len() == SplAccount::LEN)
+            .map(|a| SplAccount::unpack(&a.data).unwrap().amount)
+            .unwrap_or(0)
+    }
+
+    fn now(&self) -> i64 {
+        self.svm.get_sysvar::<Clock>().unix_timestamp
+    }
+    fn set_time(&mut self, t: i64) {
+        let mut c = self.svm.get_sysvar::<Clock>();
+        c.unix_timestamp = t;
+        self.svm.set_sysvar(&c);
+    }
+    fn advance(&mut self, secs: i64) {
+        let t = self.now() + secs;
+        self.set_time(t);
+    }
+
+    fn send_many(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Result<(), String> {
+        self.svm.expire_blockhash();
+        let bh = self.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(ixs, Some(&signers[0].pubkey()), &bh);
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), signers).unwrap();
+        self.svm
+            .send_transaction(tx)
+            .map(|_| ())
+            .map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join("\n")))
+    }
+    fn send(&mut self, ix: Instruction, signer: &Keypair) -> Result<(), String> {
+        self.send_many(&[ix], &[signer])
+    }
+
+    fn vault_key(&self) -> Pubkey {
+        vault_pda(&self.owner.pubkey())
+    }
+    fn vault(&self) -> Vault {
+        let acc = self.svm.get_account(&self.vault_key()).unwrap();
+        Vault::try_deserialize(&mut acc.data.as_slice()).unwrap()
+    }
+    fn tvault(&self) -> Option<TokenVault> {
+        let acc = self.svm.get_account(&tvault_pda(&self.vault_key(), &USDC_MINT))?;
+        if acc.data.is_empty() {
+            return None;
+        }
+        Some(TokenVault::try_deserialize(&mut acc.data.as_slice()).unwrap())
+    }
+    fn vault_ata(&self) -> Pubkey {
+        ata(&self.vault_key(), &USDC_MINT)
+    }
+    fn lamports(&self, k: &Pubkey) -> u64 {
+        self.svm.get_account(k).map(|a| a.lamports).unwrap_or(0)
+    }
+    fn sol_withdrawable(&self) -> u64 {
+        let acc = self.svm.get_account(&self.vault_key()).unwrap();
+        acc.lamports - self.svm.minimum_balance_for_rent_exemption(acc.data.len())
+    }
+
+    // ---------- instruction builders ----------
+
+    fn init_vault(&mut self, sol: u64) {
+        let owner = self.owner.pubkey();
+        let init = Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Initialize {
+                heirs: vec![
+                    Heir { key: self.heir_a.pubkey(), share_bps: 6000 },
+                    Heir { key: self.heir_b.pubkey(), share_bps: 4000 },
+                ],
+                checkin_interval_secs: INTERVAL,
+                grace_period_secs: GRACE,
+                guardian: Some(self.guardian.pubkey()),
+                heartbeat_authority: None,
+            }
+            .data(),
+            heirloom::accounts::Initialize { owner, vault: self.vault_key(), system_program: system_program::ID }
+                .to_account_metas(None),
+        );
+        let dep = Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Deposit { amount: sol }.data(),
+            heirloom::accounts::Deposit { owner, vault: self.vault_key(), system_program: system_program::ID }
+                .to_account_metas(None),
+        );
+        let o = self.owner.insecure_clone();
+        self.send_many(&[init, dep], &[&o]).unwrap();
+    }
+
+    fn token_deposit_ix(&self, signer: &Pubkey, mint: &Pubkey, from: &Pubkey, amount: u64) -> Instruction {
+        let vault = vault_pda(signer);
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::TokenDeposit { amount }.data(),
+            heirloom::accounts::TokenDeposit {
+                owner: *signer,
+                vault,
+                mint: *mint,
+                token_vault: tvault_pda(&vault, mint),
+                vault_token: ata(&vault, mint),
+                owner_token: *from,
+                token_program: spl_token::ID,
+                associated_token_program: associated_token::ID,
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn token_withdraw_ix(&self, signer: &Pubkey, to: &Pubkey, amount: u64) -> Instruction {
+        let vault = self.vault_key();
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::TokenWithdraw { amount }.data(),
+            heirloom::accounts::TokenWithdraw {
+                owner: *signer,
+                vault,
+                mint: USDC_MINT,
+                token_vault: tvault_pda(&vault, &USDC_MINT),
+                vault_token: self.vault_ata(),
+                owner_token: *to,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn token_claim_ix(&self, heir: &Pubkey, recipient: &Pubkey) -> Instruction {
+        let vault = self.vault_key();
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::TokenClaim {}.data(),
+            heirloom::accounts::TokenClaim {
+                heir: *heir,
+                vault,
+                mint: USDC_MINT,
+                token_vault: tvault_pda(&vault, &USDC_MINT),
+                vault_token: self.vault_ata(),
+                recipient_token: *recipient,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn token_sweep_ix(&self, payees: &[Pubkey]) -> Instruction {
+        let vault = self.vault_key();
+        let mut metas = heirloom::accounts::TokenSweepUnclaimed {
+            vault,
+            mint: USDC_MINT,
+            token_vault: tvault_pda(&vault, &USDC_MINT),
+            vault_token: self.vault_ata(),
+            token_program: spl_token::ID,
+        }
+        .to_account_metas(None);
+        metas.extend(payees.iter().map(|k| anchor_lang::prelude::AccountMeta::new(*k, false)));
+        Instruction::new_with_bytes(pid(), &heirloom::instruction::TokenSweepUnclaimed {}.data(), metas)
+    }
+
+    fn close_token_ix(&self, caller: &Pubkey) -> Instruction {
+        let vault = self.vault_key();
+        let owner = self.owner.pubkey();
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::CloseTokenVault {}.data(),
+            heirloom::accounts::CloseTokenVault {
+                caller: *caller,
+                vault,
+                owner,
+                mint: USDC_MINT,
+                token_vault: tvault_pda(&vault, &USDC_MINT),
+                vault_token: self.vault_ata(),
+                owner_token: ata(&owner, &USDC_MINT),
+                token_program: spl_token::ID,
+                associated_token_program: associated_token::ID,
+                system_program: system_program::ID,
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn sol_claim_ix(&self, heir: &Pubkey) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Claim {}.data(),
+            heirloom::accounts::Claim { heir: *heir, recipient: *heir, vault: self.vault_key() }.to_account_metas(None),
+        )
+    }
+
+    fn sol_sweep_ix(&self, claimed: &[Pubkey]) -> Instruction {
+        let mut metas = heirloom::accounts::SweepUnclaimed { vault: self.vault_key() }.to_account_metas(None);
+        metas.extend(claimed.iter().map(|k| anchor_lang::prelude::AccountMeta::new(*k, false)));
+        Instruction::new_with_bytes(pid(), &heirloom::instruction::SweepUnclaimed {}.data(), metas)
+    }
+
+    fn cancel_ix(&self) -> Instruction {
+        let vault = self.vault_key();
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::Cancel {}.data(),
+            heirloom::accounts::Cancel { owner: self.owner.pubkey(), vault, token_vault: tvault_pda(&vault, &USDC_MINT) }
+                .to_account_metas(None),
+        )
+    }
+
+    fn close_settled_ix(&self) -> Instruction {
+        let vault = self.vault_key();
+        Instruction::new_with_bytes(
+            pid(),
+            &heirloom::instruction::CloseSettled {}.data(),
+            heirloom::accounts::CloseSettled {
+                vault,
+                owner: self.owner.pubkey(),
+                token_vault: tvault_pda(&vault, &USDC_MINT),
+            }
+            .to_account_metas(None),
+        )
+    }
+
+    fn owner_ix(&self, data: Vec<u8>) -> Instruction {
+        Instruction::new_with_bytes(
+            pid(),
+            &data,
+            heirloom::accounts::OwnerAction { owner: self.owner.pubkey(), vault: self.vault_key() }.to_account_metas(None),
+        )
+    }
+
+    /// SOL vault with 1 SOL, 101 USDC deposited from the owner's ATA (which keeps 9 USDC).
+    fn with_tokens() -> Env {
+        let mut env = Env::new();
+        env.init_vault(SOL);
+        let o = env.owner.pubkey();
+        let from = env.fund_usdc(&o, 110 * USDC);
+        let owner = env.owner.insecure_clone();
+        env.send(env.token_deposit_ix(&o, &USDC_MINT, &from, 101 * USDC), &owner).unwrap();
+        env
+    }
+
+    fn unlock(&mut self) {
+        let v = self.vault();
+        self.set_time(v.last_heartbeat + INTERVAL + GRACE);
+    }
+
+    fn heir_atas(&mut self) -> (Pubkey, Pubkey) {
+        let (a, b) = (self.heir_a.pubkey(), self.heir_b.pubkey());
+        (self.fund_usdc(&a, 0), self.fund_usdc(&b, 0))
+    }
+}
+
+fn err_has(r: Result<(), String>, what: &str) {
+    let e = r.expect_err("expected failure");
+    assert!(e.contains(what), "expected {what}, got: {e}");
+}
+
+#[test]
+fn deposit_creates_the_token_vault_and_counts_as_a_check_in() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    env.advance(50);
+    let o = env.owner.pubkey();
+    let from = env.fund_usdc(&o, 10 * USDC);
+    let owner = env.owner.insecure_clone();
+    env.send(env.token_deposit_ix(&o, &USDC_MINT, &from, 4 * USDC), &owner).unwrap();
+    env.send(env.token_deposit_ix(&o, &USDC_MINT, &from, USDC), &owner).unwrap();
+    let tv = env.tvault().unwrap();
+    assert_eq!((tv.vault, tv.mint, tv.status, tv.claimed_bitmap), (env.vault_key(), USDC_MINT, VaultStatus::Active, 0));
+    assert_eq!(env.token_balance(&env.vault_ata()), 5 * USDC);
+    assert_eq!(env.token_balance(&from), 5 * USDC);
+    assert_eq!(env.vault().last_heartbeat, env.now());
+    // The vault's ATA belongs to the vault PDA.
+    let raw = env.svm.get_account(&env.vault_ata()).unwrap();
+    assert_eq!(SplAccount::unpack(&raw.data).unwrap().owner, env.vault_key());
+    err_has(env.send(env.token_deposit_ix(&o, &USDC_MINT, &from, 0), &owner), "ZeroAmount");
+}
+
+#[test]
+fn only_the_allowlisted_mint_and_classic_token_program() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let other = Pubkey::new_unique();
+    env.write_mint(&other);
+    let o = env.owner.pubkey();
+    let from = ata(&o, &other);
+    env.write_token(from, &other, &o, 10 * USDC, false);
+    let owner = env.owner.insecure_clone();
+    err_has(env.send(env.token_deposit_ix(&o, &other, &from, USDC), &owner), "MintNotAllowed");
+
+    let from = env.fund_usdc(&o, 10 * USDC);
+    let mut ix = env.token_deposit_ix(&o, &USDC_MINT, &from, USDC);
+    // Swap the token program for Token-2022: refused.
+    for m in ix.accounts.iter_mut() {
+        if m.pubkey == spl_token::ID {
+            m.pubkey = anchor_spl::token_2022::ID;
+        }
+    }
+    assert!(env.send(ix, &owner).is_err());
+}
+
+#[test]
+fn strangers_cannot_deposit_into_or_withdraw_from_the_owners_token_vault() {
+    let mut env = Env::with_tokens();
+    let s = env.stranger.pubkey();
+    let stranger = env.stranger.insecure_clone();
+    let s_ata = env.fund_usdc(&s, 5 * USDC);
+    // A stranger signing as owner of someone else's vault: seeds/has_one refuse.
+    let mut ix = env.token_withdraw_ix(&s, &s_ata, USDC);
+    ix.accounts[1].pubkey = env.vault_key();
+    assert!(env.send(ix, &stranger).is_err());
+    let o = env.owner.pubkey();
+    let owner = env.owner.insecure_clone();
+    // Owner withdrawing to a token account the owner does not own: refused.
+    err_has(env.send(env.token_withdraw_ix(&o, &s_ata, USDC), &owner), "ConstraintTokenOwner");
+    err_has(env.send(env.token_withdraw_ix(&o, &ata(&o, &USDC_MINT), 102 * USDC), &owner), "InsufficientFunds");
+    env.advance(40);
+    env.send(env.token_withdraw_ix(&o, &ata(&o, &USDC_MINT), 2 * USDC), &owner).unwrap();
+    assert_eq!(env.token_balance(&env.vault_ata()), 99 * USDC);
+    assert_eq!(env.vault().last_heartbeat, env.now(), "withdraw is a check-in");
+}
+
+#[test]
+fn no_token_claim_before_the_unlock() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    let a = env.heir_a.insecure_clone();
+    let v = env.vault();
+    env.set_time(v.last_heartbeat + INTERVAL + GRACE - 1);
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a), "StillLocked");
+    env.advance(1);
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+}
+
+#[test]
+fn a_token_first_claim_freezes_sol_exactly_like_a_sol_first_claim() {
+    // Reference: SOL claimed first.
+    let mut r = Env::with_tokens();
+    r.unlock();
+    let ra = r.heir_a.insecure_clone();
+    let ra0 = r.lamports(&ra.pubkey());
+    r.send(r.sol_claim_ix(&ra.pubkey()), &ra).unwrap();
+    let ref_a = r.lamports(&ra.pubkey()) + 5000 - ra0;
+
+    // Tokens claimed first by heir B, then SOL by A and B.
+    let mut env = Env::with_tokens();
+    let (_, b_ata) = env.heir_atas();
+    env.unlock();
+    let sol_before = env.sol_withdrawable();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    let v = env.vault();
+    assert_eq!(v.status, VaultStatus::Claiming, "a token claim ends the owner's control of SOL too");
+    assert_eq!(v.claim_snapshot, sol_before, "SOL snapshot taken at the token-first claim");
+    assert_eq!(v.paused_until, env.now(), "first-claim time recorded");
+    assert_eq!(v.claimed_bitmap, 0, "no SOL claimed yet");
+
+    let a0 = env.lamports(&a.pubkey());
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    assert_eq!(env.lamports(&a.pubkey()) + 5000 - a0, ref_a);
+    assert_eq!(ref_a, 600_000_000);
+    let b0 = env.lamports(&b.pubkey());
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    assert_eq!(env.lamports(&b.pubkey()) + 5000 - b0, 400_000_000);
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+    // SOL settled, tokens not: the token vault still pays heir A.
+    let a_ata = env.fund_usdc(&a.pubkey(), 0);
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
+}
+
+#[test]
+fn after_a_token_claim_every_owner_and_guardian_power_is_gone() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let o = env.owner.pubkey();
+    let owner = env.owner.insecure_clone();
+    let from = ata(&o, &USDC_MINT);
+    err_has(env.send(env.token_deposit_ix(&o, &USDC_MINT, &from, USDC), &owner), "VaultNotActive");
+    err_has(env.send(env.token_withdraw_ix(&o, &from, USDC), &owner), "VaultNotActive");
+    err_has(env.send(env.close_token_ix(&o), &owner), "TokenVaultNotSettled");
+    err_has(env.send(env.owner_ix(heirloom::instruction::Withdraw { amount: 1 }.data()), &owner), "VaultNotActive");
+    err_has(env.send(env.cancel_ix(), &owner), "VaultNotActive");
+    let hb = Instruction::new_with_bytes(
+        pid(),
+        &heirloom::instruction::Heartbeat {}.data(),
+        heirloom::accounts::CheckIn { signer: o, vault: env.vault_key() }.to_account_metas(None),
+    );
+    err_has(env.send(hb, &owner), "VaultNotActive");
+    let g = env.guardian.insecure_clone();
+    let pause = Instruction::new_with_bytes(
+        pid(),
+        &heirloom::instruction::GuardianPause { pause_secs: 60 }.data(),
+        heirloom::accounts::GuardianPause { guardian: g.pubkey(), vault: env.vault_key() }.to_account_metas(None),
+    );
+    err_has(env.send(pause, &g), "VaultNotActive");
+}
+
+#[test]
+fn token_shares_split_60_40_and_the_last_heir_gets_dust_and_late_tokens() {
+    let mut env = Env::with_tokens(); // 101 USDC: 60.6 / 40.4
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    // An odd amount: 101_000_001 base units.
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), 101 * USDC + 1, false);
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    assert_eq!(env.token_balance(&a_ata), (101 * USDC + 1) * 6000 / 10_000);
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a), "AlreadyClaimed");
+    // Tokens sent after the snapshot go to the last heir.
+    let left = env.token_balance(&va);
+    env.write_token(va, &USDC_MINT, &env.vault_key(), left + 7 * USDC, false);
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    assert_eq!(env.token_balance(&b_ata), left + 7 * USDC);
+    assert_eq!(env.token_balance(&va), 0);
+    let tv = env.tvault().unwrap();
+    assert_eq!((tv.status, tv.claimed_bitmap, tv.claim_snapshot), (VaultStatus::Settled, 0b11, 101 * USDC + 1));
+    assert_eq!(tv.claimed_total, 108 * USDC + 1);
+    err_has(env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b), "VaultSettled");
+}
+
+#[test]
+fn token_claim_recipient_rules() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let s = env.stranger.insecure_clone();
+    let s_ata = env.fund_usdc(&s.pubkey(), 0);
+    err_has(env.send(env.token_claim_ix(&s.pubkey(), &s_ata), &s), "NotHeir");
+    // Anchor already refuses the same writable account twice; the explicit check backs it up.
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &env.vault_ata()), &a), "ConstraintDuplicateMutableAccount");
+    // A token account of another mint: refused.
+    let other = Pubkey::new_unique();
+    env.write_mint(&other);
+    let wrong = Pubkey::new_unique();
+    env.write_token(wrong, &other, &a.pubkey(), 0, false);
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &wrong), &a), "ConstraintTokenMint");
+    // The heir signs for a recipient: the heir's own ATA is frozen, so it names another account.
+    let a_ata = ata(&a.pubkey(), &USDC_MINT);
+    env.write_token(a_ata, &USDC_MINT, &a.pubkey(), 0, true);
+    assert!(env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).is_err(), "frozen recipient");
+    assert_eq!(env.vault().status, VaultStatus::Active, "the failed claim changed nothing");
+    let other_acc = Pubkey::new_unique();
+    env.write_token(other_acc, &USDC_MINT, &s.pubkey(), 0, false);
+    env.send(env.token_claim_ix(&a.pubkey(), &other_acc), &a).unwrap();
+    assert_eq!(env.token_balance(&other_acc), 101 * USDC * 6 / 10);
+    // The heir must sign: someone else cannot claim on the heir's behalf.
+    let mut ix = env.token_claim_ix(&env.heir_b.pubkey(), &s_ata);
+    ix.accounts[0].is_signer = false;
+    assert!(env.send(ix, &s).is_err());
+}
+
+#[test]
+fn cancel_and_close_settled_refuse_while_the_token_vault_exists() {
+    let mut env = Env::with_tokens();
+    let owner = env.owner.insecure_clone();
+    let o = owner.pubkey();
+    err_has(env.send(env.cancel_ix(), &owner), "TokenVaultOpen");
+    // A stranger cannot close the owner's active token vault.
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    // The owner closes it while active: tokens back to the owner, rent back, a check-in.
+    env.advance(30);
+    let rent_before = env.lamports(&o);
+    env.send(env.close_token_ix(&o), &owner).unwrap();
+    assert!(env.tvault().is_none());
+    assert_eq!(env.lamports(&env.vault_ata()), 0);
+    assert_eq!(env.token_balance(&ata(&o, &USDC_MINT)), 110 * USDC);
+    assert!(env.lamports(&o) > rent_before, "rent of the token vault and its ATA returned");
+    assert_eq!(env.vault().last_heartbeat, env.now());
+    env.send(env.cancel_ix(), &owner).unwrap();
+}
+
+#[test]
+fn a_settled_token_vault_is_closed_by_anyone_then_the_vault_closes() {
+    let mut env = Env::with_tokens();
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    for (h, t) in [(&a, a_ata), (&b, b_ata)] {
+        env.send(env.sol_claim_ix(&h.pubkey()), h).unwrap();
+        env.send(env.token_claim_ix(&h.pubkey(), &t), h).unwrap();
+    }
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.close_settled_ix(), &s), "TokenVaultOpen");
+    // Stray tokens after settlement go to the owner; the owner's ATA is created by the caller.
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), 3, false);
+    let o = env.owner.pubkey();
+    let o_ata = ata(&o, &USDC_MINT);
+    env.svm.set_account(o_ata, Account::default()).unwrap();
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    assert_eq!(env.token_balance(&o_ata), 3);
+    let before = env.lamports(&o);
+    env.send(env.close_settled_ix(), &s).unwrap();
+    assert!(env.lamports(&o) > before);
+    assert!(env.svm.get_account(&env.vault_key()).map(|a| a.data.is_empty()).unwrap_or(true));
+}
+
+#[test]
+fn token_sweep_after_the_deadline_pays_the_heirs_who_claimed_tokens() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let first = env.vault().paused_until;
+    let s = env.stranger.insecure_clone();
+    env.set_time(first + WINDOW - 1);
+    err_has(env.send(env.token_sweep_ix(&[a_ata]), &s), "ClaimWindowOpen");
+    env.set_time(first + WINDOW);
+    // Wrong lists: missing, the heir's wallet instead of its ATA, an extra unclaimed heir.
+    err_has(env.send(env.token_sweep_ix(&[]), &s), "WrongHeirAccounts");
+    err_has(env.send(env.token_sweep_ix(&[a.pubkey()]), &s), "WrongHeirAccounts");
+    let b_ata = ata(&env.heir_b.pubkey(), &USDC_MINT);
+    err_has(env.send(env.token_sweep_ix(&[a_ata, b_ata]), &s), "WrongHeirAccounts");
+    let left = env.token_balance(&env.vault_ata());
+    let before = env.token_balance(&a_ata);
+    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
+    assert_eq!(env.token_balance(&a_ata) - before, left);
+    let tv = env.tvault().unwrap();
+    assert_eq!((tv.status, tv.claimed_bitmap), (VaultStatus::Settled, 0b11));
+    err_has(env.send(env.token_sweep_ix(&[a_ata]), &s), "VaultSettled");
+}
+
+#[test]
+fn token_sweep_skips_a_frozen_payee_and_close_returns_it_to_the_owner() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let paid = env.token_balance(&a_ata);
+    env.write_token(a_ata, &USDC_MINT, &a.pubkey(), paid, true);
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    let left = env.token_balance(&env.vault_ata());
+    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
+    assert_eq!(env.token_balance(&env.vault_ata()), left, "undeliverable portion stays");
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
+    let o_ata = ata(&env.owner.pubkey(), &USDC_MINT);
+    let o_before = env.token_balance(&o_ata);
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    assert_eq!(env.token_balance(&o_ata) - o_before, left);
+}
+
+#[test]
+fn nobody_claims_tokens_the_sweep_settles_and_close_returns_them_to_the_owner() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.token_sweep_ix(&[]), &s), "ClaimWindowOpen");
+    env.set_time(env.vault().paused_until + WINDOW);
+    env.send(env.token_sweep_ix(&[]), &s).unwrap();
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    assert_eq!(env.token_balance(&ata(&env.owner.pubkey(), &USDC_MINT)), 110 * USDC);
+}
+
+#[test]
+fn a_token_only_claim_then_no_sol_claim_the_sol_sweep_settles_and_close_returns_sol() {
+    let mut env = Env::with_tokens();
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    env.send(env.sol_sweep_ix(&[]), &s).unwrap();
+    let v = env.vault();
+    assert_eq!((v.status, v.claimed_total), (VaultStatus::Settled, 0));
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    let o = env.owner.pubkey();
+    let before = env.lamports(&o);
+    let all = env.lamports(&env.vault_key());
+    env.send(env.close_settled_ix(), &s).unwrap();
+    assert_eq!(env.lamports(&o) - before, all, "unclaimed SOL returns to the owner's address");
+}
+
+#[test]
+fn a_fake_token_vault_or_vault_token_account_is_refused() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    // A token account owned by the vault PDA but not its ATA: refused by the ATA constraint.
+    let fake = Pubkey::new_unique();
+    env.write_token(fake, &USDC_MINT, &env.vault_key(), 1_000 * USDC, false);
+    let mut ix = env.token_claim_ix(&a.pubkey(), &a_ata);
+    ix.accounts[4].pubkey = fake;
+    assert!(env.send(ix, &a).is_err());
+    // A token vault account copied to another address: refused by the seeds.
+    let tv = tvault_pda(&env.vault_key(), &USDC_MINT);
+    let raw = env.svm.get_account(&tv).unwrap();
+    let elsewhere = Pubkey::new_unique();
+    env.svm.set_account(elsewhere, raw).unwrap();
+    let mut ix = env.token_claim_ix(&a.pubkey(), &a_ata);
+    ix.accounts[3].pubkey = elsewhere;
+    err_has(env.send(ix, &a), "ConstraintSeeds");
+    // cancel/close_settled with some other empty account in place of the token vault PDA.
+    let owner = env.owner.insecure_clone();
+    let mut ix = env.cancel_ix();
+    ix.accounts[2].pubkey = Pubkey::new_unique();
+    err_has(env.send(ix, &owner), "ConstraintSeeds");
+}
+
+#[test]
+fn compute_units_for_token_instructions_stay_bounded() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let o = env.owner.pubkey();
+    let from = env.fund_usdc(&o, 10 * USDC);
+    let owner = env.owner.insecure_clone();
+    env.svm.expire_blockhash();
+    let bh = env.svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[env.token_deposit_ix(&o, &USDC_MINT, &from, USDC)], Some(&o), &bh);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&owner]).unwrap();
+    let meta = env.svm.send_transaction(tx).unwrap();
+    println!("token_deposit (creates token vault + ATA): {} CU", meta.compute_units_consumed);
+    assert!(meta.compute_units_consumed < 80_000);
+}

@@ -35,6 +35,10 @@ fn vault_pda(owner: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[VAULT_SEED, owner.as_ref()], &pid()).0
 }
 
+fn tvault_pda(vault: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[heirloom::TVAULT_SEED, vault.as_ref(), heirloom::USDC_MINT.as_ref()], &pid()).0
+}
+
 impl Env {
     fn new() -> Self {
         let mut svm = LiteSVM::new();
@@ -201,7 +205,11 @@ impl Env {
         Instruction::new_with_bytes(
             pid(),
             &heirloom::instruction::CloseSettled {}.data(),
-            heirloom::accounts::CloseSettled { vault: vault_pda(&self.owner.pubkey()), owner: *owner }
+            heirloom::accounts::CloseSettled {
+                vault: vault_pda(&self.owner.pubkey()),
+                owner: *owner,
+                token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+            }
                 .to_account_metas(None),
         )
     }
@@ -219,7 +227,11 @@ impl Env {
         Instruction::new_with_bytes(
             pid(),
             &heirloom::instruction::Cancel {}.data(),
-            heirloom::accounts::Cancel { owner: *signer, vault: vault_pda(&self.owner.pubkey()) }
+            heirloom::accounts::Cancel {
+                owner: *signer,
+                vault: vault_pda(&self.owner.pubkey()),
+                token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+            }
                 .to_account_metas(None),
         )
     }
