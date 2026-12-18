@@ -9,16 +9,22 @@ Record the result at the bottom and commit it.
 
 ## Which app to open
 
-**You will be sent a preview link** (a Vercel preview deployment of branch `grant-scope`). Use
-that link for every step below; you do not need to install or run anything except Phantom.
-Write the link down in the result block.
+Every step, 1 to 19, runs on one local URL: **http://127.0.0.1:3000**. Start it with one command
+from the repo (Node 20 or newer):
 
-Do not use https://heirloom-nine-gray.vercel.app for this test until `grant-scope` is merged and
-deployed: the wallet fixes are not there yet.
+```
+cd app && npm install && npm run phantom-check
+```
 
-Fallback, only if no preview link arrives: in `app/`, run `npm install` and `npm run dev`, and
-open http://localhost:3000 instead (it talks to devnet). "Add test SOL" then works only if
-`app/.env.local` has `FAUCET_SECRET_KEY`; otherwise use the faucet links below.
+It starts the `grant-scope` app against devnet and switches on the e-mail check-in relay for
+local testing. On the first run it makes a throwaway relay fee-payer key in `app/.phantom-check/`
+(gitignored; the secret is never printed) and prints only that key's public address and
+balance. Fund that address once with 0.1 devnet SOL at https://faucet.solana.com (choose
+Devnet). The script says when the funds arrive. Leave the terminal open during the test;
+Ctrl-C stops the app.
+
+Do not use https://heirloom-nine-gray.vercel.app for this test: the wallet fixes and the relay
+are not deployed there yet.
 
 ## Before you start (2 minutes)
 
@@ -28,8 +34,8 @@ open http://localhost:3000 instead (it talks to devnet). "Add test SOL" then wor
    **Solana Devnet**. The balance should now read in devnet SOL.
 3. Get devnet SOL into the Phantom address (copy it from the Phantom account menu):
    - https://faucet.solana.com (choose Devnet; it may ask you to sign in with GitHub), or
-   - in the app, after connecting (step 2 below), click **Add test SOL** (0.3 SOL, if the
-     faucet key is configured).
+   - in the app, after connecting (step 2 below), click **Add test SOL** (0.3 SOL; this works
+     only if `app/.env.local` has the app's faucet key, otherwise use the faucet).
    You need about 0.15 SOL. The demo heirs also need a little for fees: switch to **Heir A**
    and **Heir B** and click **Add test SOL** for each, or send them 0.01 SOL from Phantom.
 
@@ -67,27 +73,22 @@ open http://localhost:3000 instead (it talks to devnet). "Add test SOL" then wor
 ## E-mail check-in: Phantom co-signs, Heirloom pays the fee (3 minutes)
 
 This checks that Phantom signs a transaction whose fee payer is someone else and returns it
-unchanged. The relay refuses any transaction the wallet changed (see `docs/RELAY.md`). The
-preview link will say if this part is switched on; if `/checkin` says "The email check-in relay
-is not configured on this server", skip this section and note that in the result.
+unchanged. The relay refuses any transaction the wallet changed (see `docs/RELAY.md`). It needs
+the relay fee payer printed by `npm run phantom-check` to be funded (see "Which app to open").
 
 | # | Do this | You should see |
 |---|---------|----------------|
-| 17 | Your Phantom wallet needs an active vault: the one from step 13 is closed, so on the main page click **My wallet** and repeat steps 4 and 5. Then go to the preview link plus `/checkin`. Connect Phantom, click **Make a test check-in link**. | The address changes to `/checkin?n=...`, and the page shows your address as vault owner and when the link expires. |
+| 17 | Your Phantom wallet needs an active vault: the one from step 13 is closed, so on the main page click **My wallet** and repeat steps 4 and 5. Then open http://127.0.0.1:3000/checkin. Connect Phantom, click **Make a test check-in link**. | The address changes to `/checkin?n=...`, and the page shows your address as vault owner and when the link expires. |
 | 18 | Click **Sign check-in**, approve in Phantom. Note what Phantom shows as the network fee and who pays it. | Phantom shows no fee for you (or a fee paid by another account). Then "Checked in. The timer starts over from now." Your SOL balance is unchanged. |
 | 19 | Reload the page. | "This check-in link was already used." |
 
-If step 17 or 18 says "This check-in link is not valid" right after making the link, wait a few
-seconds and make a new one: on a preview the links live in one server instance's memory, and a
-request can land on another instance. If step 18 says "Refused: accounts must be exactly..." or
-"only the heartbeat instruction", Phantom changed the transaction (for example by adding a
-compute-budget instruction). Copy that message word for word; it decides whether the relay can
-stay this strict.
+If step 18 says "Refused: accounts must be exactly..." or "only the heartbeat instruction",
+Phantom changed the transaction (for example by adding a compute-budget instruction). Copy that
+message word for word; it decides whether the relay can stay this strict. If it says "the
+check-in would fail on-chain", either the relay fee payer is not funded yet (the terminal says
+"Relay fee payer funded" once it is) or the vault is not active (redo steps 4 and 5).
 
-Setup for whoever makes the preview (not the tester): in the preview environment only, set
-`RELAY_FEE_PAYER_SECRET_KEY` to a throwaway devnet key (JSON byte array) funded with about
-0.05 devnet SOL, and `RELAY_DEV_LINKS=1`. The test-link button is refused on production
-whatever the env says. Locally the same two variables go before `npm run dev`.
+When you are done, Ctrl-C the terminal. To throw the relay key away, delete `app/.phantom-check/`.
 
 ## Things to note while testing
 
@@ -99,7 +100,7 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
 ## Result
 
 - Date, tester:
-- App URL used (local or preview, with commit):
+- App URL used (http://127.0.0.1:3000 with `npm run phantom-check`, and the commit):
 - Phantom version:
 - Steps passed:
 - Steps failed or skipped, with the exact message:

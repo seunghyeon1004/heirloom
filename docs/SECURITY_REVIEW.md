@@ -284,7 +284,16 @@ Compute units (LiteSVM, release build): `token_deposit` 39,444 when it creates t
 
 Program size: the `.so` grows from 220,864 to 344,760 bytes (anchor-spl and the token CPIs). The devnet program account needs `solana program extend` before this upgrade.
 
-Client compatibility: `cancel` and `close_settled` gained a last account, the token vault PDA. A client built before this change fails against the upgraded program. Anchor ignores extra trailing accounts, so the regenerated client should also work against the program deployed today. That follows from how Anchor parses accounts; it has not been run against the deployed binary. If it holds, the app can be redeployed before the program upgrade.
+Client compatibility: `cancel` and `close_settled` gained a last account, the token vault PDA. `npm run compat:deployed` (in `app/`) checks this for real: it downloads the binary deployed on devnet today (read only, programdata `7qAsVQ8AaTTa3og6Qm6da8tFFqSrGxwaLmGNRMSGQzcq`, last deployed at slot 531756658) and runs both clients against it and against the branch binary on a Surfpool surfnet with throwaway keys. Result on 2026-12-18:
+
+| Binary | Client | `cancel` | `close_settled` |
+|---|---|---|---|
+| deployed today | main (2 accounts) | OK | OK |
+| deployed today | branch (3 accounts) | OK | OK |
+| branch | main (2 accounts) | fails: `AnchorError caused by account: token_vault. Error Code: AccountNotEnoughKeys. Error Number: 3005` | same failure |
+| branch | branch (3 accounts) | OK | OK |
+
+So the regenerated app can be deployed before the program upgrade. The old app must not stay live after it: its cancel and close buttons would fail with error 3005, and no funds move.
 
 Fuzz runs with the token ops (release build, `PROPTEST_CASES=N cargo test --release --test fuzz random -- --nocapture`):
 
