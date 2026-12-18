@@ -28,16 +28,22 @@ where the new account lists require it (`cancel`, `close_settled`).
     Every heir except the last gets floor(snapshot × bps / 10000), and the last heir gets
     whatever is left, including tokens that arrived after the snapshot. Like the SOL claim, the
     heir may name any token account of the mint as the recipient. The client creates the heir's
-    ATA in the same transaction.
-  - `token_sweep_unclaimed`: permissionless, after the same claim deadline as SOL (one year after
-    the first claim of any asset). The remainder goes pro rata to the heirs who claimed tokens,
-    paid to their ATAs. A payee whose ATA is missing or frozen is skipped and the amount stays.
-  - `close_token_vault`: the owner while the parent is Active, or anyone once the token vault is
-    Settled. Sends any balance left to the owner's ATA, closes the vault ATA and the token vault,
-    and returns the rent to the owner.
-- **`cancel` and `close_settled` refuse while the token vault PDA holds data.** Both take that
-  PDA as a new account, so the generated client and the two app call sites change. Old vaults
-  pass the empty PDA and close as before.
+    ATA in the same transaction. If tokens were sent straight to the vault's ATA and no token
+    vault record exists, the claim creates it (a `payer` signer, usually the heir, pays its rent).
+    An heir the sweep could not pay takes that pending amount with `token_claim` too.
+  - `token_sweep_unclaimed`: permissionless, one claim window (a year) after the first token claim,
+    and never before the SOL deadline. Refused while nobody has claimed tokens: then the tokens
+    stay claimable by the heirs. The remainder goes pro rata to the heirs who claimed tokens, paid
+    to their ATAs. A payee whose ATA is missing, frozen or not theirs is not paid: the amount is
+    kept for that heir (`pending`), and the token vault settles only when nothing is pending.
+    Runs once.
+  - `close_token_vault`: the owner while the parent is Active (record or not, so the owner can
+    drain and `cancel` in one transaction); anyone once the token vault is Settled; anyone once
+    the parent is not Active and the ATA is empty. Sends any balance left to the owner's ATA,
+    closes the vault ATA and the token vault, and returns the rent to the owner.
+- **`cancel` and `close_settled` refuse while the token vault PDA holds data or the vault's ATA
+  holds tokens.** Both take the PDA and the ATA as new accounts, so the generated client and the
+  two app call sites change. Old vaults pass the empty PDA and close as before.
 
 ### Deviation from the plan, on purpose
 
@@ -70,17 +76,23 @@ are derived on-chain.
   close can move tokens, and the parent can never be closed. The parent's rent, about
   0.0035 SOL, stays locked. Accepted and documented; we cannot fix it on-chain.
 - **A token-first claim with no SOL claim.** The parent can now be Claiming with no SOL claim at
-  all. If no heir claims SOL within the year, the SOL sweep pays nobody and `close_settled`
-  returns the SOL to the owner's address. Tokens nobody claimed work the same way, through
-  `close_token_vault`. Tested and documented.
+  all. Until the 12/18 audit fixes, the SOL sweep then settled with nobody paid and
+  `close_settled` sent the SOL to the owner's address; unclaimed tokens went the same way. Now
+  both sweeps refuse while nobody has claimed that asset, so it stays claimable by the heirs.
+  The cost: the parent's rent stays locked until an heir claims.
 - **A bigger program.** The `.so` grows (220,864 bytes today). The devnet program account may
   need `solana program extend` before the upgrade. Measured before Gate 2.
 - **New account lists for `cancel` and `close_settled`.** Clients built before this change
   stop working for those two instructions. The app and the Codama client are regenerated in the
   same branch.
-- **Rent griefing.** Anyone can send USDC to the vault ATA. Before the snapshot it is shared out.
-  After it, the last heir gets it, and after settlement the owner does. It can never block a
-  claim or the close.
+- **Dust from a third party.** Anyone can send USDC to the vault ATA at any time, even with no
+  token vault record. Before the snapshot it is shared out; after it, the last heir (or the last
+  pending payout) gets it; after settlement the owner does. It can never block `cancel` (the
+  owner drains and cancels in one transaction) and never moves anything owed to heirs elsewhere.
+  It can delay `close_settled`: tokens that nobody claimed keep the parent open until an heir
+  claims them, or a year after the first token claim once one has. That trade-off is chosen on
+  purpose: it costs only the parent's rent, and the alternative would send heirs' tokens to the
+  owner.
 
 ## Estimate and stopping point
 
