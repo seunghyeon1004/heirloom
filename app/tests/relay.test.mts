@@ -117,6 +117,32 @@ describe('validator: only one owner heartbeat, nothing else', async () => {
   test('refuses a transaction where the owner is the fee payer', async () => {
     await refused(await wireFor(owner.address, [await ixHeartbeat(owner, owner.address)]), /accounts must be exactly|signer layout/);
   });
+  // Byte layout of the accepted wire: 1 signature count, 2 x 64 signature bytes, then the message:
+  // 3 header bytes, 1 account count, 4 x 32 keys, 32 blockhash, 1 instruction count, program index,
+  // 1 account-index count, 2 account indices, 1 data length, 8 data bytes.
+  const MSG = 1 + 128;
+  const IX = MSG + 3 + 1 + 128 + 32 + 1;
+  const tampered = async (at: number, value: number) => {
+    const wire = await wireFor(relay.address, [await ixHeartbeat(owner, owner.address)]);
+    wire[at] = value;
+    return wire;
+  };
+  test('refuses a header that makes the owner writable', async () => {
+    await refused(await tampered(MSG + 1, 0), /signer layout/);
+  });
+  test('refuses an instruction pointing at another program index', async () => {
+    await refused(await tampered(IX, 2), /must call Heirloom/);
+  });
+  test('refuses swapped heartbeat accounts', async () => {
+    const wire = await tampered(IX + 2, 2);
+    wire[IX + 3] = 1;
+    await refused(wire, /heartbeat accounts/);
+  });
+  test('refuses a transaction whose fee-payer slot is already filled', async () => {
+    const wire = await wireFor(relay.address, [await ixHeartbeat(owner, owner.address)]);
+    wire.fill(7, 1, 65);
+    await refused(wire, /fee payer slot must be empty/);
+  });
   test('refuses garbage', async () => {
     await refused(new Uint8Array([1, 2, 3]), /not a transaction|does not decode/);
   });
@@ -215,26 +241,73 @@ describe('relay service on a surfnet', async () => {
     assert.equal(await balance(fee.address), f0);
   });
 
-  test('rate limits: attempts per link, relays and links per owner per day', async () => {
+  test('rate limits: attempts per link, relays and links per owner per day, global and per IP', async () => {
     const owner = await newVault();
     const link = (await relay.issueLink(owner.address))!;
     for (let i = 0; i < LIMITS.attemptsPerLink; i++) await relay.submit(link.nonce, 'AAAA', '1.1.1.5');
     assert.equal((await relay.submit(link.nonce, await signedCheckin(owner), '1.1.1.5') as { status: number }).status, 429);
 
+    // Links per owner: the fourth link of the day is not issued.
+    const quiet = await newVault();
+    for (let i = 0; i < LIMITS.linksPerOwnerPerDay; i++) assert.ok(await relay.issueLink(quiet.address));
+    assert.equal(await relay.issueLink(quiet.address), null);
+
+    // Relays per owner, with the link limit raised so the relay limit is what stops it.
+    const roomy = createRelay({
+      store: new MemoryNonceStore(),
+      limiter: new MemoryRateLimiter(() => clock),
+      rpc: client.rpc,
+      feePayer: fee.kp,
+      feePayerAddress: fee.address,
+      now: () => clock,
+      limits: { linksPerOwnerPerDay: 10 },
+    });
     const busy = await newVault();
-    let ok = 0;
-    let last: unknown = null;
-    for (let i = 0; i < LIMITS.relaysPerOwnerPerDay + 1; i++) {
-      const l = await relay.issueLink(busy.address);
-      if (!l) {
-        last = 'no link';
-        break;
-      }
-      const r = await relay.submit(l.nonce, await signedCheckin(busy), `1.1.2.${i}`);
-      if (r.ok) ok++;
-      else last = r;
+    for (let i = 0; i < LIMITS.relaysPerOwnerPerDay; i++) {
+      const l = (await roomy.issueLink(busy.address))!;
+      const r = await roomy.submit(l.nonce, await signedCheckin(busy), `1.1.2.${i}`);
+      assert.equal(r.ok, true, JSON.stringify(r));
     }
-    assert.equal(ok, LIMITS.relaysPerOwnerPerDay);
-    assert.ok(last === 'no link' || (last as { status: number }).status === 429, JSON.stringify(last));
+    const l4 = (await roomy.issueLink(busy.address))!;
+    const r4 = await roomy.submit(l4.nonce, await signedCheckin(busy), '1.1.2.9');
+    assert.deepEqual(r4, { ok: false, status: 429, error: 'This vault was checked in through email enough times today.' });
+
+    // Global cap and per-IP cap.
+    const tight = createRelay({
+      store: new MemoryNonceStore(),
+      limiter: new MemoryRateLimiter(() => clock),
+      rpc: client.rpc,
+      feePayer: fee.kp,
+      feePayerAddress: fee.address,
+      now: () => clock,
+      limits: { relaysPerHourGlobal: 1, submitsPerIpPerHour: 2 },
+    });
+    const a = await newVault();
+    const b = await newVault();
+    const la = (await tight.issueLink(a.address))!;
+    const lb = (await tight.issueLink(b.address))!;
+    assert.equal((await tight.submit(la.nonce, await signedCheckin(a), '2.2.2.1')).ok, true);
+    assert.equal(((await tight.submit(lb.nonce, await signedCheckin(b), '2.2.2.2')) as { status: number }).status, 503);
+    await tight.submit('x', 'AAAA', '2.2.2.3');
+    await tight.submit('x', 'AAAA', '2.2.2.3');
+    assert.equal(((await tight.submit(lb.nonce, await signedCheckin(b), '2.2.2.3')) as { status: number }).status, 429);
+  });
+
+  test('an RPC failure while sending is reported and does not burn the link', async () => {
+    const owner = await newVault();
+    const failing = createRelay({
+      store: new MemoryNonceStore(),
+      limiter: new MemoryRateLimiter(() => clock),
+      rpc: new Proxy(client.rpc, {
+        get: (t, k) => (k === 'sendTransaction' ? () => ({ send: async () => { throw new Error('rpc down'); } }) : Reflect.get(t, k)),
+      }),
+      feePayer: fee.kp,
+      feePayerAddress: fee.address,
+      now: () => clock,
+    });
+    const link = (await failing.issueLink(owner.address))!;
+    const r = await failing.submit(link.nonce, await signedCheckin(owner), '3.3.3.3');
+    assert.equal((r as { status: number }).status, 502);
+    assert.equal((await failing.info(link.nonce)).ok, true, 'the link can be used again');
   });
 });

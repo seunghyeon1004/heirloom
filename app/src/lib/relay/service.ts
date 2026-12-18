@@ -28,6 +28,8 @@ export interface NonceStore {
   touch(nonce: string): Promise<void>;
   /** Atomically mark the link used. Returns false if it was already used (or is unknown). */
   take(nonce: string, at: number): Promise<boolean>;
+  /** Undo `take` after a send that failed. */
+  release(nonce: string): Promise<void>;
 }
 
 export interface RateLimiter {
@@ -53,6 +55,10 @@ export class MemoryNonceStore implements NonceStore {
     if (!r || r.usedAt !== null) return false;
     r.usedAt = at;
     return true;
+  }
+  async release(n: string) {
+    const r = this.m.get(n);
+    if (r) r.usedAt = null;
   }
 }
 
@@ -154,8 +160,12 @@ export function createRelay(deps: RelayDeps) {
       const v = await validateCheckinTransaction(wire, { feePayer: deps.feePayerAddress, owner: rec.owner, vault: rec.vault });
       if (!v.ok) return no(422, `Refused: ${v.reason}.`);
 
-      const fresh = await deps.rpc.isBlockhashValid(v.blockhash as Blockhash, { commitment: 'confirmed' }).send();
-      if (!fresh.value) return no(422, 'Refused: the transaction expired. Sign again.');
+      try {
+        const fresh = await deps.rpc.isBlockhashValid(v.blockhash as Blockhash, { commitment: 'confirmed' }).send();
+        if (!fresh.value) return no(422, 'Refused: the transaction expired. Sign again.');
+      } catch {
+        return no(502, 'The network did not answer. Try again in a minute.');
+      }
 
       if (!(await deps.limiter.hit(`relay:owner:${rec.owner}`, L.relaysPerOwnerPerDay, 86_400_000))) {
         return no(429, 'This vault was checked in through email enough times today.');
@@ -164,12 +174,23 @@ export function createRelay(deps: RelayDeps) {
 
       const signed = await partiallySignTransaction([deps.feePayer], v.transaction);
       const b64 = getBase64EncodedWireTransaction(signed);
-      // Pay only for check-ins that will succeed (a failed transaction still costs a fee).
-      const sim = await deps.rpc.simulateTransaction(b64, { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }).send();
-      if (sim.value.err) return no(422, 'Refused: the check-in would fail on-chain (is the vault still active?).');
+      try {
+        // Pay only for check-ins that will succeed (a failed transaction still costs a fee).
+        const sim = await deps.rpc.simulateTransaction(b64, { encoding: 'base64', sigVerify: true, commitment: 'confirmed' }).send();
+        if (sim.value.err) return no(422, 'Refused: the check-in would fail on-chain (is the vault still active?).');
+      } catch {
+        return no(502, 'The network did not answer. Try again in a minute.');
+      }
 
       if (!(await deps.store.take(nonce, now()))) return no(410, 'This check-in link was already used.');
-      await deps.rpc.sendTransaction(b64, { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+      try {
+        await deps.rpc.sendTransaction(b64, { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+      } catch {
+        // Not sent (or not known to be): give the link back so the owner can retry. If it did land,
+        // a retry only repeats the owner's own check-in.
+        await deps.store.release(nonce);
+        return no(502, 'The network did not take the check-in. Try again in a minute.');
+      }
       return { ok: true, signature: getSignatureFromTransaction(signed) };
     },
   };
