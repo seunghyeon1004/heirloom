@@ -999,12 +999,11 @@ fn account_layout_sizes() {
     assert_eq!(8 + TokenVault::INIT_SPACE, 140);
 }
 
-/// OPEN finding F8 (SOL twin of F7), not fixed on this branch: heirs claim only tokens, the
-/// vault's deadline passes, then the first SOL claimer sweeps at once and takes the co-heir's
-/// share. Red on purpose; run with `--ignored`. See docs/SECURITY_REVIEW.md.
+/// F8 (SOL twin of F7): heirs claim only tokens, the vault's deadline passes, then the first
+/// SOL claimer tries to sweep at once and take the co-heir's SOL. The SOL window now counts
+/// from the first SOL claim, so the co-heir still gets a full window.
 #[test]
-#[ignore = "open finding F8, fix needs review (SOL deadline semantics)"]
-fn open_f8_first_sol_claim_after_the_deadline_cannot_sweep_the_co_heirs_share_at_once() {
+fn audit_f8_the_sol_window_counts_from_the_first_sol_claim() {
     let mut env = Env::with_tokens();
     let (a_ata, b_ata) = env.heir_atas();
     env.unlock();
@@ -1012,11 +1011,40 @@ fn open_f8_first_sol_claim_after_the_deadline_cannot_sweep_the_co_heirs_share_at
     let b = env.heir_b.insecure_clone();
     env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
     env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    let snapshot = env.vault().claim_snapshot;
     env.set_time(env.vault().paused_until + WINDOW + 10);
+    let t1 = env.now();
     env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
     let s = env.stranger.insecure_clone();
-    assert!(
-        env.send(env.sol_sweep_ix(&[a.pubkey()]), &s).is_err(),
-        "B never had a window to claim SOL after the first SOL claim, yet the sweep paid B's 40% to A"
-    );
+    err_has(env.send(env.sol_sweep_ix(&[a.pubkey()]), &s), "ClaimWindowOpen");
+    env.set_time(t1 + WINDOW - 1);
+    err_has(env.send(env.sol_sweep_ix(&[a.pubkey()]), &s), "ClaimWindowOpen");
+    // B still gets exactly its 40% of the snapshot, a year and more after the token claims.
+    let before = env.lamports(&b.pubkey());
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    assert_eq!(env.lamports(&b.pubkey()) + 5000 - before, snapshot * 4 / 10);
+}
+
+/// F8, the other heir never shows up: the sweep opens exactly one window after the first SOL
+/// claim, and the token window is not moved by that SOL claim.
+#[test]
+fn audit_f8_the_sweep_opens_one_window_after_the_first_sol_claim_and_tokens_keep_their_own() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let t0 = env.now();
+    env.set_time(t0 + WINDOW - 100);
+    let t1 = env.now();
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    assert_eq!(env.vault().paused_until, t1, "the first SOL claim restarts the SOL window");
+    let s = env.stranger.insecure_clone();
+    // Tokens: one window after the first token claim, not moved by the later SOL claim.
+    env.set_time(t0 + WINDOW);
+    env.send(env.token_sweep_ix(&[a.pubkey()]), &s).unwrap();
+    err_has(env.send(env.sol_sweep_ix(&[a.pubkey()]), &s), "ClaimWindowOpen");
+    env.set_time(t1 + WINDOW);
+    env.send(env.sol_sweep_ix(&[a.pubkey()]), &s).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
 }
