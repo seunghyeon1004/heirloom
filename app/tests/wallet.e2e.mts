@@ -1,0 +1,253 @@
+// The real-wallet path ("Use my wallet") end to end: the app runs under `next dev` against an
+// embedded Surfpool surfnet, Playwright's bundled Chromium loads it, and a Wallet Standard test
+// wallet (tests/support/test-wallet.mts) is discovered and connected exactly like an extension.
+// Every instruction the app exposes is signed by the wallet at least once:
+//   owner:   initialize + deposit, deposit, withdraw, heartbeat, set_guide_hash, close_settled, cancel
+//   heir:    claim          guardian: guardian_pause
+// (update_config and sweep_unclaimed have no button in the app; LiteSVM and Surfpool tests cover them.)
+//
+// Run: npm run test:wallet   (after `anchor build` at the repo root)
+// The Claude routes are stubbed in the browser: this test is about signing, not wording.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { createClient, createKeyPairSignerFromPrivateKeyBytes, type Address } from '@solana/kit';
+import { surfpool } from '@solana/surfpool/kit';
+import { chromium, type Browser, type Page } from 'playwright';
+import { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus, fetchVault } from '../src/lib/heirloom';
+import { TestWallet, type WalletMode } from './support/test-wallet.mjs';
+
+const APP_DIR = path.resolve(import.meta.dirname, '..');
+const PORT = Number(process.env.WALLET_TEST_PORT ?? 3917);
+const BASE = `http://127.0.0.1:${PORT}`;
+const SOL = 1_000_000_000;
+const GUIDE = 'Step 1. Call the family lawyer. Step 2. The hardware wallet is in the safe.';
+
+const client = await createClient().use(surfpool());
+client.surfnet.deploy({
+  programId: HEIRLOOM_PROGRAM_ADDRESS,
+  soPath: path.resolve(APP_DIR, '../target/deploy/heirloom.so'),
+});
+const rpcUrl = client.surfnet.rpcUrl;
+
+let next: ChildProcess | null = null;
+let browser: Browser;
+
+before(async () => {
+  next = spawn(path.join(APP_DIR, 'node_modules/.bin/next'), ['dev', '-H', '127.0.0.1', '-p', String(PORT)], {
+    cwd: APP_DIR,
+    env: { ...process.env, NEXT_PUBLIC_RPC_URL: rpcUrl, RPC_URL: rpcUrl, NEXT_PUBLIC_CLUSTER_LABEL: 'localnet', NEXT_TELEMETRY_DISABLED: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  next.stdout!.on('data', (d) => (log += d));
+  next.stderr!.on('data', (d) => (log += d));
+  const t0 = Date.now();
+  for (;;) {
+    try {
+      const r = await fetch(BASE);
+      if (r.ok) break;
+    } catch {
+      /* not up yet */
+    }
+    if (Date.now() - t0 > 180_000) throw new Error(`next dev did not start:\n${log.slice(-2000)}`);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  browser = await chromium.launch({ headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  next?.kill('SIGTERM');
+  client.surfnet.stop();
+});
+
+type Personas = { seeds: Record<string, string>; addr: Record<'owner' | 'heirA' | 'heirB' | 'guardian', Address> };
+
+async function makePersonas(): Promise<Personas> {
+  const seeds: Record<string, string> = {};
+  const addr = {} as Personas['addr'];
+  for (const id of ['owner', 'heirA', 'heirB', 'guardian'] as const) {
+    const seed = crypto.getRandomValues(new Uint8Array(32));
+    seeds[id] = Buffer.from(seed).toString('base64');
+    addr[id] = (await createKeyPairSignerFromPrivateKeyBytes(seed)).address;
+    client.surfnet.fundSol(addr[id], 5 * SOL);
+  }
+  return { seeds, addr };
+}
+
+async function openApp(mode: WalletMode, personas: Personas) {
+  const wallet = new TestWallet();
+  client.surfnet.fundSol(wallet.address, 5 * SOL);
+  const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(60_000);
+  await page.addInitScript((seeds) => localStorage.setItem('heirloom.personas.v1', JSON.stringify(seeds)), personas.seeds);
+  await page.route('**/api/ai/**', async (route) => {
+    const p = new URL(route.request().url()).pathname;
+    const body = p.endsWith('/explain') ? { explanation: 'stub' } : p.endsWith('/checkin') ? { reply: 'stub' } : { guide: GUIDE };
+    await route.fulfill({ json: body });
+  });
+  await wallet.install(page, { mode, rpcUrl, chain: 'solana:localnet' });
+  await page.goto(BASE);
+  return { page, wallet, close: () => context.close() };
+}
+
+async function connect(page: Page, wallet: TestWallet, actAsWallet = true) {
+  await page.getByRole('button', { name: 'Use my wallet' }).click();
+  await page.getByRole('button', { name: wallet.name }).click();
+  await page.getByRole('button', { name: 'My wallet', exact: true }).waitFor();
+  if (actAsWallet) await page.getByRole('button', { name: 'My wallet', exact: true }).click();
+}
+
+/** Wait for the review card to simulate successfully, sign, and wait for the success toast. */
+async function signReview(page: Page, confirmLabel: string, toast: string) {
+  const review = page.locator('section.review');
+  await review.getByText('would succeed').waitFor();
+  await review.getByRole('button', { name: confirmLabel }).click();
+  try {
+    await page.locator('.toast', { hasText: toast }).waitFor({ timeout: 30_000 });
+  } catch (e) {
+    const shown = await review.innerText().catch(() => '(review gone)');
+    throw new Error(`no "${toast}" toast after ${confirmLabel}. Review card says:\n${shown}`, { cause: e });
+  }
+  await review.waitFor({ state: 'detached' });
+}
+
+async function vault(owner: Address) {
+  return fetchVault(client.rpc, owner);
+}
+
+async function pot(owner: Address) {
+  const v = (await vault(owner))!;
+  const rent = await client.rpc.getMinimumBalanceForRentExemption(BigInt(v.dataLength)).send();
+  return v.lamports - rent;
+}
+
+function heirloomRequests(w: TestWallet) {
+  return w.requests.filter((r) => r.programIds.includes(HEIRLOOM_PROGRAM_ADDRESS));
+}
+
+test('a Wallet Standard wallet runs the whole owner life of a vault', async () => {
+  const personas = await makePersonas();
+  const { page, wallet, close } = await openApp('signTransaction', personas);
+  try {
+    await connect(page, wallet);
+
+    // initialize + deposit, one transaction, signed by the wallet.
+    await page.getByRole('button', { name: 'Review with Claude' }).click();
+    await signReview(page, 'Sign and create vault', 'Vault created');
+    let v = (await vault(wallet.address))!;
+    assert.equal(v.data.owner, wallet.address);
+    assert.deepEqual(v.data.heirs.map((h) => h.key), [personas.addr.heirA, personas.addr.heirB]);
+    assert.equal(await pot(wallet.address), 200_000_000n);
+
+    await page.getByRole('button', { name: 'Deposit', exact: true }).click();
+    await signReview(page, 'Sign deposit', 'Done');
+    assert.equal(await pot(wallet.address), 250_000_000n);
+
+    await page.getByRole('button', { name: 'Withdraw', exact: true }).click();
+    await signReview(page, 'Sign withdrawal', 'Done');
+    assert.equal(await pot(wallet.address), 200_000_000n);
+
+    const before = Number((await vault(wallet.address))!.data.lastHeartbeat);
+    client.surfnet.timeTravelToTimestamp((before + 20) * 1000);
+    await page.getByRole('button', { name: 'Sign check-in' }).click();
+    await signReview(page, 'Sign check-in', 'Checked in');
+    v = (await vault(wallet.address))!;
+    assert.ok(Number(v.data.lastHeartbeat) >= before + 20, 'heartbeat moved the timer');
+
+    await page.getByLabel('Notes for your heirs').fill('Hardware wallet in the safe, lawyer has the letter.');
+    await page.getByRole('button', { name: 'Draft guide with Claude' }).click();
+    await page.getByRole('button', { name: 'Seal hash on-chain' }).click();
+    await signReview(page, 'Sign and seal guide', 'Guide sealed');
+    v = (await vault(wallet.address))!;
+    assert.equal(Buffer.from(v.data.guideHash).toString('hex'), createHash('sha256').update(GUIDE).digest('hex'));
+
+    // Let the timer run out; the two demo heirs claim from the wallet's vault.
+    client.surfnet.timeTravelToTimestamp((Number(v.data.lastHeartbeat) + 90 + 30 + 5) * 1000);
+    for (const heir of ['Heir A', 'Heir B']) {
+      await page.getByRole('button', { name: heir, exact: true }).click();
+      await page.getByRole('button', { name: "My wallet's vault" }).click();
+      await page.getByRole('button', { name: 'Review claim with Claude' }).click();
+      await signReview(page, 'Sign and claim', 'Share claimed');
+    }
+    assert.equal((await vault(wallet.address))!.data.status, VaultStatus.Settled);
+
+    // Back as the wallet: close the settled vault and get the rent back.
+    await page.getByRole('button', { name: 'My wallet', exact: true }).click();
+    await page.getByRole('button', { name: 'Review close with Claude' }).click();
+    await signReview(page, 'Sign and close', 'Vault closed');
+    assert.equal(await vault(wallet.address), null);
+
+    const reqs = heirloomRequests(wallet);
+    assert.equal(reqs.length, 6, 'create, deposit, withdraw, check-in, guide, close');
+    assert.ok(reqs.every((r) => r.feature === 'solana:signTransaction' && r.accountKeys[0] === wallet.address));
+  } finally {
+    await close();
+  }
+});
+
+test('the same wallet signs as guardian and as heir of someone else\'s vault', async () => {
+  const personas = await makePersonas();
+  const { page, wallet, close } = await openApp('signTransaction', personas);
+  try {
+    await connect(page, wallet, false);
+    // The demo Owner names the wallet as heir 2 and as guardian.
+    await page.getByRole('button', { name: 'Name my wallet as heir 2' }).click();
+    await page.locator('label.field', { hasText: 'Guardian' }).locator('select').selectOption('wallet');
+    await page.getByRole('button', { name: 'Review with Claude' }).click();
+    await signReview(page, 'Sign and create vault', 'Vault created');
+    let v = (await vault(personas.addr.owner))!;
+    assert.equal(v.data.heirs[1].key, wallet.address);
+    assert.equal(v.data.guardian.__option === 'Some' && v.data.guardian.value, wallet.address);
+    assert.equal(heirloomRequests(wallet).length, 0, 'the demo Owner signed the creation');
+
+    await page.getByRole('button', { name: 'My wallet', exact: true }).click();
+    await page.getByRole('button', { name: "Demo Owner's vault" }).click();
+    await page.getByLabel('Delay the unlock by (minutes)').fill('1');
+    await page.getByRole('button', { name: 'Review pause with Claude' }).click();
+    await signReview(page, 'Sign pause', 'Unlock delayed');
+    v = (await vault(personas.addr.owner))!;
+    assert.equal(v.data.pausesUsed, 1);
+
+    const unlock = Math.max(Number(v.data.lastHeartbeat) + 90 + 30, Number(v.data.pausedUntil));
+    client.surfnet.timeTravelToTimestamp((unlock + 5) * 1000);
+    const b0 = (await client.rpc.getBalance(wallet.address).send()).value;
+    await page.getByRole('button', { name: 'Review claim with Claude' }).click();
+    await signReview(page, 'Sign and claim', 'Share claimed');
+    const b1 = (await client.rpc.getBalance(wallet.address).send()).value;
+    v = (await vault(personas.addr.owner))!;
+    assert.equal(v.data.claimedBitmap, 0b10);
+    // 40% of 0.2 SOL, minus the wallet's own fee (5000 lamports).
+    assert.equal(b1 - b0, 80_000_000n - 5_000n);
+
+    const reqs = heirloomRequests(wallet);
+    assert.equal(reqs.length, 2, 'guardian_pause, claim');
+  } finally {
+    await close();
+  }
+});
+
+test('a wallet that only offers signAndSendTransaction can create and cancel', async () => {
+  const personas = await makePersonas();
+  const { page, wallet, close } = await openApp('signAndSendOnly', personas);
+  try {
+    await connect(page, wallet);
+    await page.getByRole('button', { name: 'Review with Claude' }).click();
+    await signReview(page, 'Sign and create vault', 'Vault created');
+    assert.equal((await vault(wallet.address))!.data.owner, wallet.address);
+
+    await page.getByRole('button', { name: 'Close vault' }).click();
+    await signReview(page, 'Sign and close', 'Done');
+    assert.equal(await vault(wallet.address), null);
+
+    const reqs = heirloomRequests(wallet);
+    assert.equal(reqs.length, 2);
+    assert.ok(reqs.every((r) => r.feature === 'solana:signAndSendTransaction'));
+  } finally {
+    await close();
+  }
+});

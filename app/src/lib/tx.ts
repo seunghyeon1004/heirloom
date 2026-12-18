@@ -1,6 +1,10 @@
 // Minimal, explicit transaction pipeline: build -> simulate -> (user approves) -> sign -> send -> confirm.
-// Uses a legacy-compatible v0 message so any wallet and any RPC accepts it.
+// Uses a legacy message (no lookup tables needed) so every wallet and every RPC accepts it.
 import {
+  getBase58Decoder,
+  isTransactionModifyingSigner,
+  isTransactionSendingSigner,
+  signAndSendTransactionMessageWithSigners,
   appendTransactionMessageInstructions,
   compileTransaction,
   createSolanaRpc,
@@ -24,16 +28,13 @@ export const rpc = createSolanaRpc(RPC_URL);
 async function buildMessage(feePayer: TransactionSigner, ixs: Instruction[]) {
   const { value: latestBlockhash } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
   return pipe(
-    createTransactionMessage({ version: 0 }),
+    createTransactionMessage({ version: 'legacy' }),
     (m) => setTransactionMessageFeePayerSigner(feePayer, m),
     (m) => setTransactionMessageLifetimeUsingBlockhash(latestBlockhash, m),
     (m) => appendTransactionMessageInstructions(ixs, m),
   );
 }
 
-async function buildSigned(feePayer: TransactionSigner, ixs: Instruction[]) {
-  return signTransactionMessageWithSigners(await buildMessage(feePayer, ixs));
-}
 
 export type Simulation = {
   ok: boolean;
@@ -68,10 +69,20 @@ export async function simulate(feePayer: TransactionSigner, ixs: Instruction[]):
   };
 }
 
+/**
+ * Sign and send. Demo keys and wallets with `solana:signTransaction` sign here and the app
+ * sends; a wallet that only offers `solana:signAndSendTransaction` signs and sends itself.
+ */
 export async function sendAndConfirm(feePayer: TransactionSigner, ixs: Instruction[]): Promise<Signature> {
-  const signed = await buildSigned(feePayer, ixs);
-  const sig = getSignatureFromTransaction(signed);
-  await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+  const message = await buildMessage(feePayer, ixs);
+  let sig: Signature;
+  if (!isTransactionModifyingSigner(feePayer) && isTransactionSendingSigner(feePayer)) {
+    sig = getBase58Decoder().decode(await signAndSendTransactionMessageWithSigners(message)) as Signature;
+  } else {
+    const signed = await signTransactionMessageWithSigners(message);
+    sig = getSignatureFromTransaction(signed);
+    await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+  }
   const started = Date.now();
   while (Date.now() - started < 60_000) {
     const { value } = await rpc.getSignatureStatuses([sig]).send();
