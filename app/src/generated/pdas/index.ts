@@ -6,4 +6,6 @@
  * @see https://github.com/codama-idl/codama
  */
 
+export * from './closeTokenVaultTokenVault';
+export * from './tokenVault';
 export * from './vault';

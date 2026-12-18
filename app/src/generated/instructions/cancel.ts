@@ -6,17 +6,17 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { combineCodec, fixDecoderSize, fixEncoderSize, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
+import { combineCodec, fixDecoderSize, fixEncoderSize, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyAccount, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
 import { getAccountMetaFactory, getAddressFromResolvedInstructionAccount, type InstructionAccountInput, type InstructionAccountInputAddress, type InstructionSignerInput, type ResolvedInstructionAccount, type ResolvedInstructionAccountMeta } from '@solana/program-client-core';
-import { findVaultPda } from '../pdas';
+import { findTokenVaultPda, findVaultPda } from '../pdas';
 import { HEIRLOOM_PROGRAM_ADDRESS } from '../programs';
 
 export const CANCEL_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([232, 219, 223, 41, 219, 236, 220, 190]);
 
 export function getCancelDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(CANCEL_DISCRIMINATOR); }
 
-export type CancelInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountOwner extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
-Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountOwner extends string ? WritableSignerAccount<TAccountOwner> & AccountSignerMeta<TAccountOwner> : TAccountOwner, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, ...TRemainingAccounts]>;
+export type CancelInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountOwner extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TAccountTokenVault extends string | AccountMeta<string> = string, TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
+Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountOwner extends string ? WritableSignerAccount<TAccountOwner> & AccountSignerMeta<TAccountOwner> : TAccountOwner, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, TAccountTokenVault extends string ? ReadonlyAccount<TAccountTokenVault> : TAccountTokenVault, ...TRemainingAccounts]>;
 
 export type CancelInstructionData = { discriminator: ReadonlyUint8Array;  };
 
@@ -34,12 +34,14 @@ export function getCancelInstructionDataCodec(): FixedSizeCodec<CancelInstructio
     return combineCodec(getCancelInstructionDataEncoder(), getCancelInstructionDataDecoder());
 }
 
-export type CancelAsyncInput<TAccountOwner extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput> =  {
+export type CancelAsyncInput<TAccountOwner extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput> =  {
   owner: TAccountOwner;
 vault?: TAccountVault;
+/** created, or closed with `close_token_vault`, so no USDC is left behind. */
+tokenVault?: TAccountTokenVault;
 }
 
-export async function getCancelInstructionAsync<TAccountOwner extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: CancelAsyncInput<TAccountOwner, TAccountVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): Promise<CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>>> {
+export async function getCancelInstructionAsync<TAccountOwner extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: CancelAsyncInput<TAccountOwner, TAccountVault, TAccountTokenVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): Promise<CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>>> {
   // Program address.
 const programAddressInput = config?.programAddress ?? HEIRLOOM_PROGRAM_ADDRESS;
 const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
@@ -48,7 +50,7 @@ const programAddress = typeof programAddressInput === 'string' ? programAddressI
 const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
 
  // Original accounts.
-const originalAccounts = { owner: { value: input.owner ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true } }
+const originalAccounts = { owner: { value: input.owner ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: false } }
 const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
 
 
@@ -56,16 +58,21 @@ const accounts = originalAccounts as Record<keyof typeof originalAccounts, Resol
 if (!accounts.vault.value) {
 accounts.vault.value = await findVaultPda({ owner: getAddressFromResolvedInstructionAccount("owner", accounts.owner.value) }, { programAddress });
 }
-
-return Object.freeze({ accounts: [getAccountMeta("owner", accounts.owner), getAccountMeta("vault", accounts.vault)], data: getCancelInstructionDataEncoder().encode({}), programAddress } as CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>>);
+if (!accounts.tokenVault.value) {
+accounts.tokenVault.value = await findTokenVaultPda({ vault: getAddressFromResolvedInstructionAccount("vault", accounts.vault.value) }, { programAddress });
 }
 
-export type CancelInput<TAccountOwner extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput> =  {
+return Object.freeze({ accounts: [getAccountMeta("owner", accounts.owner), getAccountMeta("vault", accounts.vault), getAccountMeta("tokenVault", accounts.tokenVault)], data: getCancelInstructionDataEncoder().encode({}), programAddress } as CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>>);
+}
+
+export type CancelInput<TAccountOwner extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput> =  {
   owner: TAccountOwner;
 vault: TAccountVault;
+/** created, or closed with `close_token_vault`, so no USDC is left behind. */
+tokenVault: TAccountTokenVault;
 }
 
-export function getCancelInstruction<TAccountOwner extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: CancelInput<TAccountOwner, TAccountVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>> {
+export function getCancelInstruction<TAccountOwner extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: CancelInput<TAccountOwner, TAccountVault, TAccountTokenVault>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>> {
   // Program address.
 const programAddressInput = config?.programAddress ?? HEIRLOOM_PROGRAM_ADDRESS;
 const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
@@ -74,25 +81,27 @@ const programAddress = typeof programAddressInput === 'string' ? programAddressI
 const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
 
  // Original accounts.
-const originalAccounts = { owner: { value: input.owner ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true } }
+const originalAccounts = { owner: { value: input.owner ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: false } }
 const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
 
 
 
 
-return Object.freeze({ accounts: [getAccountMeta("owner", accounts.owner), getAccountMeta("vault", accounts.vault)], data: getCancelInstructionDataEncoder().encode({}), programAddress } as CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>>);
+return Object.freeze({ accounts: [getAccountMeta("owner", accounts.owner), getAccountMeta("vault", accounts.vault), getAccountMeta("tokenVault", accounts.tokenVault)], data: getCancelInstructionDataEncoder().encode({}), programAddress } as CancelInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountOwner, InstructionAccountInputAddress<TAccountOwner>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>>);
 }
 
 export type ParsedCancelInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[]> = { programAddress: Address<TProgram>;
 accounts: {
 owner: TAccountMetas[0];
 vault: TAccountMetas[1];
+/** created, or closed with `close_token_vault`, so no USDC is left behind. */
+tokenVault: TAccountMetas[2];
 };
 data: CancelInstructionData; };
 
 export function parseCancelInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>): ParsedCancelInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 2) {
-  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 2 });
+  if (instruction.accounts.length < 3) {
+  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 3 });
 }
 let accountIndex = 0;
 const getNextAccount = () => {
@@ -100,5 +109,5 @@ const getNextAccount = () => {
   accountIndex += 1;
   return accountMeta;
 }
-  return { programAddress: instruction.programAddress, accounts: { owner: getNextAccount(), vault: getNextAccount() }, data: getCancelInstructionDataDecoder().decode(instruction.data) };
+  return { programAddress: instruction.programAddress, accounts: { owner: getNextAccount(), vault: getNextAccount(), tokenVault: getNextAccount() }, data: getCancelInstructionDataDecoder().decode(instruction.data) };
 }

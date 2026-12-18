@@ -15,7 +15,7 @@ import {
   decodeVault,
   findVaultPda,
   getClaimInstruction,
-  getCloseSettledInstruction,
+  getCloseSettledInstructionAsync,
   getSweepUnclaimedInstruction,
   getDepositInstructionAsync,
   getGuardianPauseInstruction,
@@ -158,9 +158,12 @@ export async function ixSweepUnclaimed(owner: Address, claimedHeirs: Address[]) 
   };
 }
 
-/** Permissionless: close a settled vault and return its rent to the owner. */
+/**
+ * Permissionless: close a settled vault and return its rent to the owner. The program also
+ * takes the vault's token-vault PDA (derived by the client) and refuses while it still exists.
+ */
 export async function ixCloseSettled(owner: Address) {
-  return getCloseSettledInstruction({ vault: await vaultAddress(owner), owner });
+  return getCloseSettledInstructionAsync({ vault: await vaultAddress(owner), owner });
 }
 
 export async function ixGuardianPause(guardian: TransactionSigner, owner: Address, secs: number) {
