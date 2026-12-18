@@ -43,5 +43,3 @@ next-env.d.ts
 
 # cross-version check scratch (scripts/compat-deployed.mts)
 /.compat-main
-# phantom-check throwaway relay fee payer (scripts/phantom-check.mts)
-/.phantom-check
