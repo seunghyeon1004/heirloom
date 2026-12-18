@@ -745,11 +745,30 @@ fn compute_units_for_token_instructions_stay_bounded() {
     let o = env.owner.pubkey();
     let from = env.fund_usdc(&o, 10 * USDC);
     let owner = env.owner.insecure_clone();
-    env.svm.expire_blockhash();
-    let bh = env.svm.latest_blockhash();
-    let msg = Message::new_with_blockhash(&[env.token_deposit_ix(&o, &USDC_MINT, &from, USDC)], Some(&o), &bh);
-    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&owner]).unwrap();
-    let meta = env.svm.send_transaction(tx).unwrap();
-    println!("token_deposit (creates token vault + ATA): {} CU", meta.compute_units_consumed);
-    assert!(meta.compute_units_consumed < 80_000);
+    let cu = |env: &mut Env, name: &str, ix: Instruction, signer: &Keypair| {
+        env.svm.expire_blockhash();
+        let bh = env.svm.latest_blockhash();
+        let msg = Message::new_with_blockhash(&[ix], Some(&signer.pubkey()), &bh);
+        let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[signer]).unwrap();
+        let meta = env.svm.send_transaction(tx).unwrap();
+        println!("{name}: {} CU", meta.compute_units_consumed);
+        assert!(meta.compute_units_consumed < 80_000, "{name}");
+    };
+    let ix = env.token_deposit_ix(&o, &USDC_MINT, &from, 5 * USDC);
+    cu(&mut env, "token_deposit (creates token vault and ATA)", ix, &owner);
+    let ix = env.token_deposit_ix(&o, &USDC_MINT, &from, USDC);
+    cu(&mut env, "token_deposit", ix, &owner);
+    let ix = env.token_withdraw_ix(&o, &from, USDC);
+    cu(&mut env, "token_withdraw", ix, &owner);
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let ix = env.token_claim_ix(&a.pubkey(), &a_ata);
+    cu(&mut env, "token_claim (first claim)", ix, &a);
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    let ix = env.token_sweep_ix(&[a_ata]);
+    cu(&mut env, "token_sweep_unclaimed (one payee)", ix, &s);
+    let ix = env.close_token_ix(&s.pubkey());
+    cu(&mut env, "close_token_vault", ix, &s);
 }
