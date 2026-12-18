@@ -12,9 +12,13 @@ export const TOKEN_UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR: ReadonlyUint8Array = new
 
 export function getTokenUnclaimedSweptEventDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(TOKEN_UNCLAIMED_SWEPT_EVENT_DISCRIMINATOR); }
 
-export type TokenUnclaimedSweptEvent = { vault: Address; mint: Address; amount: bigint; undelivered: bigint; forfeitedBitmap: number;  };
+export type TokenUnclaimedSweptEvent = { vault: Address; mint: Address; amount: bigint; 
+/** Owed to payees the sweep could not pay; kept for them in `pending`. */
+undelivered: bigint; forfeitedBitmap: number;  };
 
-export type TokenUnclaimedSweptEventArgs = { vault: Address | HasAddress; mint: Address | HasAddress; amount: number | bigint; undelivered: number | bigint; forfeitedBitmap: number;  };
+export type TokenUnclaimedSweptEventArgs = { vault: Address | HasAddress; mint: Address | HasAddress; amount: number | bigint; 
+/** Owed to payees the sweep could not pay; kept for them in `pending`. */
+undelivered: number | bigint; forfeitedBitmap: number;  };
 
 /** Gets the encoder for {@link TokenUnclaimedSweptEventArgs} event data. */
 export function getTokenUnclaimedSweptEventEncoder(): FixedSizeEncoder<TokenUnclaimedSweptEventArgs> {

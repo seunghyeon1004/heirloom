@@ -39,6 +39,7 @@ export type CloseTokenVaultAsyncInput<TAccountCaller extends InstructionSignerIn
 vault: TAccountVault;
 owner: TAccountOwner;
 mint?: TAccountMint;
+/** if it does, the handler checks it is ours (owner, discriminator) and closes it by hand. */
 tokenVault?: TAccountTokenVault;
 vaultToken?: TAccountVaultToken;
 ownerToken?: TAccountOwnerToken;
@@ -91,6 +92,7 @@ export type CloseTokenVaultInput<TAccountCaller extends InstructionSignerInput =
 vault: TAccountVault;
 owner: TAccountOwner;
 mint?: TAccountMint;
+/** if it does, the handler checks it is ours (owner, discriminator) and closes it by hand. */
 tokenVault: TAccountTokenVault;
 vaultToken: TAccountVaultToken;
 ownerToken: TAccountOwnerToken;
@@ -135,6 +137,7 @@ caller: TAccountMetas[0];
 vault: TAccountMetas[1];
 owner: TAccountMetas[2];
 mint: TAccountMetas[3];
+/** if it does, the handler checks it is ours (owner, discriminator) and closes it by hand. */
 tokenVault: TAccountMetas[4];
 vaultToken: TAccountMetas[5];
 ownerToken: TAccountMetas[6];

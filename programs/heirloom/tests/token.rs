@@ -990,3 +990,11 @@ fn compute_units_for_token_instructions_stay_bounded() {
     let ix = env.close_token_ix(&s.pubkey());
     cu(&mut env, "close_token_vault", ix, &s);
 }
+
+#[test]
+fn account_layout_sizes() {
+    use anchor_lang::Space;
+    // Vault: unchanged from the deployed program. TokenVault: new on this branch.
+    assert_eq!(8 + Vault::INIT_SPACE, 371);
+    assert_eq!(8 + TokenVault::INIT_SPACE, 140);
+}

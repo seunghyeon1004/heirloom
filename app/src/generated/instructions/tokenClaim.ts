@@ -6,7 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { combineCodec, fixDecoderSize, fixEncoderSize, getAddressEncoder, getBytesDecoder, getBytesEncoder, getProgramDerivedAddress, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyAccount, type ReadonlySignerAccount, type ReadonlyUint8Array, type WritableAccount } from '@solana/kit';
+import { combineCodec, fixDecoderSize, fixEncoderSize, getAddressEncoder, getBytesDecoder, getBytesEncoder, getProgramDerivedAddress, getStructDecoder, getStructEncoder, SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, SolanaError, transformEncoder, type AccountMeta, type AccountSignerMeta, type Address, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type Instruction, type InstructionWithAccounts, type InstructionWithData, type ReadonlyAccount, type ReadonlySignerAccount, type ReadonlyUint8Array, type WritableAccount, type WritableSignerAccount } from '@solana/kit';
 import { getAccountMetaFactory, getAddressFromResolvedInstructionAccount, type InstructionAccountInput, type InstructionAccountInputAddress, type InstructionSignerInput, type ResolvedInstructionAccount, type ResolvedInstructionAccountMeta } from '@solana/program-client-core';
 import { findCloseTokenVaultTokenVaultPda } from '../pdas';
 import { HEIRLOOM_PROGRAM_ADDRESS } from '../programs';
@@ -15,8 +15,8 @@ export const TOKEN_CLAIM_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([12,
 
 export function getTokenClaimDiscriminatorBytes(): ReadonlyUint8Array { return fixEncoderSize(getBytesEncoder(), 8).encode(TOKEN_CLAIM_DISCRIMINATOR); }
 
-export type TokenClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountHeir extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TAccountMint extends string | AccountMeta<string> = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", TAccountTokenVault extends string | AccountMeta<string> = string, TAccountVaultToken extends string | AccountMeta<string> = string, TAccountRecipientToken extends string | AccountMeta<string> = string, TAccountTokenProgram extends string | AccountMeta<string> = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
-Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountHeir extends string ? ReadonlySignerAccount<TAccountHeir> & AccountSignerMeta<TAccountHeir> : TAccountHeir, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, TAccountMint extends string ? ReadonlyAccount<TAccountMint> : TAccountMint, TAccountTokenVault extends string ? WritableAccount<TAccountTokenVault> : TAccountTokenVault, TAccountVaultToken extends string ? WritableAccount<TAccountVaultToken> : TAccountVaultToken, TAccountRecipientToken extends string ? WritableAccount<TAccountRecipientToken> : TAccountRecipientToken, TAccountTokenProgram extends string ? ReadonlyAccount<TAccountTokenProgram> : TAccountTokenProgram, ...TRemainingAccounts]>;
+export type TokenClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountHeir extends string | AccountMeta<string> = string, TAccountPayer extends string | AccountMeta<string> = string, TAccountVault extends string | AccountMeta<string> = string, TAccountMint extends string | AccountMeta<string> = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU", TAccountTokenVault extends string | AccountMeta<string> = string, TAccountVaultToken extends string | AccountMeta<string> = string, TAccountRecipientToken extends string | AccountMeta<string> = string, TAccountTokenProgram extends string | AccountMeta<string> = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", TAccountSystemProgram extends string | AccountMeta<string> = "11111111111111111111111111111111", TRemainingAccounts extends readonly AccountMeta<string>[] = []> =
+Instruction<TProgram> & InstructionWithData<ReadonlyUint8Array> & InstructionWithAccounts<[TAccountHeir extends string ? ReadonlySignerAccount<TAccountHeir> & AccountSignerMeta<TAccountHeir> : TAccountHeir, TAccountPayer extends string ? WritableSignerAccount<TAccountPayer> & AccountSignerMeta<TAccountPayer> : TAccountPayer, TAccountVault extends string ? WritableAccount<TAccountVault> : TAccountVault, TAccountMint extends string ? ReadonlyAccount<TAccountMint> : TAccountMint, TAccountTokenVault extends string ? WritableAccount<TAccountTokenVault> : TAccountTokenVault, TAccountVaultToken extends string ? WritableAccount<TAccountVaultToken> : TAccountVaultToken, TAccountRecipientToken extends string ? WritableAccount<TAccountRecipientToken> : TAccountRecipientToken, TAccountTokenProgram extends string ? ReadonlyAccount<TAccountTokenProgram> : TAccountTokenProgram, TAccountSystemProgram extends string ? ReadonlyAccount<TAccountSystemProgram> : TAccountSystemProgram, ...TRemainingAccounts]>;
 
 export type TokenClaimInstructionData = { discriminator: ReadonlyUint8Array;  };
 
@@ -34,9 +34,14 @@ export function getTokenClaimInstructionDataCodec(): FixedSizeCodec<TokenClaimIn
     return combineCodec(getTokenClaimInstructionDataEncoder(), getTokenClaimInstructionDataDecoder());
 }
 
-export type TokenClaimAsyncInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput = InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput> =  {
+export type TokenClaimAsyncInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountPayer extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput = InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput> =  {
   /** The heir claiming their token share. Must sign. */
 heir: TAccountHeir;
+/**
+ * Pays the token vault's rent if this claim creates it (tokens sent straight to the vault's
+ * ATA). Any signer: usually the heir, or someone helping an heir with an empty wallet.
+ */
+payer: TAccountPayer;
 vault: TAccountVault;
 mint?: TAccountMint;
 tokenVault?: TAccountTokenVault;
@@ -48,9 +53,10 @@ vaultToken?: TAccountVaultToken;
  */
 recipientToken: TAccountRecipientToken;
 tokenProgram?: TAccountTokenProgram;
+systemProgram?: TAccountSystemProgram;
 }
 
-export async function getTokenClaimInstructionAsync<TAccountHeir extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountMint extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: TokenClaimAsyncInput<TAccountHeir, TAccountVault, TAccountMint, TAccountTokenVault, TAccountVaultToken, TAccountRecipientToken, TAccountTokenProgram>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): Promise<TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>>> {
+export async function getTokenClaimInstructionAsync<TAccountHeir extends InstructionSignerInput, TAccountPayer extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountMint extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: TokenClaimAsyncInput<TAccountHeir, TAccountPayer, TAccountVault, TAccountMint, TAccountTokenVault, TAccountVaultToken, TAccountRecipientToken, TAccountTokenProgram, TAccountSystemProgram>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): Promise<TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountPayer, InstructionAccountInputAddress<TAccountPayer>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>>> {
   // Program address.
 const programAddressInput = config?.programAddress ?? HEIRLOOM_PROGRAM_ADDRESS;
 const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
@@ -59,7 +65,7 @@ const programAddress = typeof programAddressInput === 'string' ? programAddressI
 const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
 
  // Original accounts.
-const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: false }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, mint: { value: input.mint ?? null, isSigner: false, isWritable: false }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: true }, vaultToken: { value: input.vaultToken ?? null, isSigner: false, isWritable: true }, recipientToken: { value: input.recipientToken ?? null, isSigner: false, isWritable: true }, tokenProgram: { value: input.tokenProgram ?? null, isSigner: false, isWritable: false } }
+const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: false }, payer: { value: input.payer ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, mint: { value: input.mint ?? null, isSigner: false, isWritable: false }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: true }, vaultToken: { value: input.vaultToken ?? null, isSigner: false, isWritable: true }, recipientToken: { value: input.recipientToken ?? null, isSigner: false, isWritable: true }, tokenProgram: { value: input.tokenProgram ?? null, isSigner: false, isWritable: false }, systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false } }
 const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
 
 
@@ -76,13 +82,21 @@ accounts.tokenProgram.value = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' as A
 if (!accounts.vaultToken.value) {
 accounts.vaultToken.value = await getProgramDerivedAddress({ programAddress: 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL' as Address<'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'>, seeds: [getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("vault", accounts.vault.value)), getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("tokenProgram", accounts.tokenProgram.value)), getAddressEncoder().encode(getAddressFromResolvedInstructionAccount("mint", accounts.mint.value))] });
 }
-
-return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("vault", accounts.vault), getAccountMeta("mint", accounts.mint), getAccountMeta("tokenVault", accounts.tokenVault), getAccountMeta("vaultToken", accounts.vaultToken), getAccountMeta("recipientToken", accounts.recipientToken), getAccountMeta("tokenProgram", accounts.tokenProgram)], data: getTokenClaimInstructionDataEncoder().encode({}), programAddress } as TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>>);
+if (!accounts.systemProgram.value) {
+accounts.systemProgram.value = '11111111111111111111111111111111' as Address<'11111111111111111111111111111111'>;
 }
 
-export type TokenClaimInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput = InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput> =  {
+return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("payer", accounts.payer), getAccountMeta("vault", accounts.vault), getAccountMeta("mint", accounts.mint), getAccountMeta("tokenVault", accounts.tokenVault), getAccountMeta("vaultToken", accounts.vaultToken), getAccountMeta("recipientToken", accounts.recipientToken), getAccountMeta("tokenProgram", accounts.tokenProgram), getAccountMeta("systemProgram", accounts.systemProgram)], data: getTokenClaimInstructionDataEncoder().encode({}), programAddress } as TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountPayer, InstructionAccountInputAddress<TAccountPayer>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>>);
+}
+
+export type TokenClaimInput<TAccountHeir extends InstructionSignerInput = InstructionSignerInput, TAccountPayer extends InstructionSignerInput = InstructionSignerInput, TAccountVault extends InstructionAccountInput = InstructionAccountInput, TAccountMint extends InstructionAccountInput = InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput = InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput = InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput = InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput = InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput = InstructionAccountInput> =  {
   /** The heir claiming their token share. Must sign. */
 heir: TAccountHeir;
+/**
+ * Pays the token vault's rent if this claim creates it (tokens sent straight to the vault's
+ * ATA). Any signer: usually the heir, or someone helping an heir with an empty wallet.
+ */
+payer: TAccountPayer;
 vault: TAccountVault;
 mint?: TAccountMint;
 tokenVault: TAccountTokenVault;
@@ -94,9 +108,10 @@ vaultToken: TAccountVaultToken;
  */
 recipientToken: TAccountRecipientToken;
 tokenProgram?: TAccountTokenProgram;
+systemProgram?: TAccountSystemProgram;
 }
 
-export function getTokenClaimInstruction<TAccountHeir extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountMint extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: TokenClaimInput<TAccountHeir, TAccountVault, TAccountMint, TAccountTokenVault, TAccountVaultToken, TAccountRecipientToken, TAccountTokenProgram>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>> {
+export function getTokenClaimInstruction<TAccountHeir extends InstructionSignerInput, TAccountPayer extends InstructionSignerInput, TAccountVault extends InstructionAccountInput, TAccountMint extends InstructionAccountInput, TAccountTokenVault extends InstructionAccountInput, TAccountVaultToken extends InstructionAccountInput, TAccountRecipientToken extends InstructionAccountInput, TAccountTokenProgram extends InstructionAccountInput, TAccountSystemProgram extends InstructionAccountInput, TProgramAddress extends Address = typeof HEIRLOOM_PROGRAM_ADDRESS>(input: TokenClaimInput<TAccountHeir, TAccountPayer, TAccountVault, TAccountMint, TAccountTokenVault, TAccountVaultToken, TAccountRecipientToken, TAccountTokenProgram, TAccountSystemProgram>, config?: { programAddress?: TProgramAddress | { readonly address: TProgramAddress } } ): TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountPayer, InstructionAccountInputAddress<TAccountPayer>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>> {
   // Program address.
 const programAddressInput = config?.programAddress ?? HEIRLOOM_PROGRAM_ADDRESS;
 const programAddress = typeof programAddressInput === 'string' ? programAddressInput : programAddressInput.address;
@@ -105,7 +120,7 @@ const programAddress = typeof programAddressInput === 'string' ? programAddressI
 const getAccountMeta = getAccountMetaFactory(programAddress, 'programId');
 
  // Original accounts.
-const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: false }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, mint: { value: input.mint ?? null, isSigner: false, isWritable: false }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: true }, vaultToken: { value: input.vaultToken ?? null, isSigner: false, isWritable: true }, recipientToken: { value: input.recipientToken ?? null, isSigner: false, isWritable: true }, tokenProgram: { value: input.tokenProgram ?? null, isSigner: false, isWritable: false } }
+const originalAccounts = { heir: { value: input.heir ?? null, isSigner: true, isWritable: false }, payer: { value: input.payer ?? null, isSigner: true, isWritable: true }, vault: { value: input.vault ?? null, isSigner: false, isWritable: true }, mint: { value: input.mint ?? null, isSigner: false, isWritable: false }, tokenVault: { value: input.tokenVault ?? null, isSigner: false, isWritable: true }, vaultToken: { value: input.vaultToken ?? null, isSigner: false, isWritable: true }, recipientToken: { value: input.recipientToken ?? null, isSigner: false, isWritable: true }, tokenProgram: { value: input.tokenProgram ?? null, isSigner: false, isWritable: false }, systemProgram: { value: input.systemProgram ?? null, isSigner: false, isWritable: false } }
 const accounts = originalAccounts as Record<keyof typeof originalAccounts, ResolvedInstructionAccount>;
 
 
@@ -116,31 +131,40 @@ accounts.mint.value = '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU' as Address<
 if (!accounts.tokenProgram.value) {
 accounts.tokenProgram.value = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' as Address<'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'>;
 }
+if (!accounts.systemProgram.value) {
+accounts.systemProgram.value = '11111111111111111111111111111111' as Address<'11111111111111111111111111111111'>;
+}
 
-return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("vault", accounts.vault), getAccountMeta("mint", accounts.mint), getAccountMeta("tokenVault", accounts.tokenVault), getAccountMeta("vaultToken", accounts.vaultToken), getAccountMeta("recipientToken", accounts.recipientToken), getAccountMeta("tokenProgram", accounts.tokenProgram)], data: getTokenClaimInstructionDataEncoder().encode({}), programAddress } as TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>>);
+return Object.freeze({ accounts: [getAccountMeta("heir", accounts.heir), getAccountMeta("payer", accounts.payer), getAccountMeta("vault", accounts.vault), getAccountMeta("mint", accounts.mint), getAccountMeta("tokenVault", accounts.tokenVault), getAccountMeta("vaultToken", accounts.vaultToken), getAccountMeta("recipientToken", accounts.recipientToken), getAccountMeta("tokenProgram", accounts.tokenProgram), getAccountMeta("systemProgram", accounts.systemProgram)], data: getTokenClaimInstructionDataEncoder().encode({}), programAddress } as TokenClaimInstruction<TProgramAddress, ResolvedInstructionAccountMeta<TAccountHeir, InstructionAccountInputAddress<TAccountHeir>>, ResolvedInstructionAccountMeta<TAccountPayer, InstructionAccountInputAddress<TAccountPayer>>, ResolvedInstructionAccountMeta<TAccountVault, InstructionAccountInputAddress<TAccountVault>>, ResolvedInstructionAccountMeta<TAccountMint, InstructionAccountInputAddress<TAccountMint>>, ResolvedInstructionAccountMeta<TAccountTokenVault, InstructionAccountInputAddress<TAccountTokenVault>>, ResolvedInstructionAccountMeta<TAccountVaultToken, InstructionAccountInputAddress<TAccountVaultToken>>, ResolvedInstructionAccountMeta<TAccountRecipientToken, InstructionAccountInputAddress<TAccountRecipientToken>>, ResolvedInstructionAccountMeta<TAccountTokenProgram, InstructionAccountInputAddress<TAccountTokenProgram>>, ResolvedInstructionAccountMeta<TAccountSystemProgram, InstructionAccountInputAddress<TAccountSystemProgram>>>);
 }
 
 export type ParsedTokenClaimInstruction<TProgram extends string = typeof HEIRLOOM_PROGRAM_ADDRESS, TAccountMetas extends readonly AccountMeta[] = readonly AccountMeta[]> = { programAddress: Address<TProgram>;
 accounts: {
 /** The heir claiming their token share. Must sign. */
 heir: TAccountMetas[0];
-vault: TAccountMetas[1];
-mint: TAccountMetas[2];
-tokenVault: TAccountMetas[3];
-vaultToken: TAccountMetas[4];
+/**
+ * Pays the token vault's rent if this claim creates it (tokens sent straight to the vault's
+ * ATA). Any signer: usually the heir, or someone helping an heir with an empty wallet.
+ */
+payer: TAccountMetas[1];
+vault: TAccountMetas[2];
+mint: TAccountMetas[3];
+tokenVault: TAccountMetas[4];
+vaultToken: TAccountMetas[5];
 /**
  * Where the heir wants the share: any token account of this mint except the vault's own.
  * Usually the heir's ATA (created in the same transaction); the heir's signature
  * authorizes another one, for example if the heir's ATA is frozen.
  */
-recipientToken: TAccountMetas[5];
-tokenProgram: TAccountMetas[6];
+recipientToken: TAccountMetas[6];
+tokenProgram: TAccountMetas[7];
+systemProgram: TAccountMetas[8];
 };
 data: TokenClaimInstructionData; };
 
 export function parseTokenClaimInstruction<TProgram extends string, TAccountMetas extends readonly AccountMeta[]>(instruction: Instruction<TProgram> & InstructionWithAccounts<TAccountMetas> & InstructionWithData<ReadonlyUint8Array>): ParsedTokenClaimInstruction<TProgram, TAccountMetas> {
-  if (instruction.accounts.length < 7) {
-  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 7 });
+  if (instruction.accounts.length < 9) {
+  throw new SolanaError(SOLANA_ERROR__PROGRAM_CLIENTS__INSUFFICIENT_ACCOUNT_METAS, { actualAccountMetas: instruction.accounts.length, expectedAccountMetas: 9 });
 }
 let accountIndex = 0;
 const getNextAccount = () => {
@@ -148,5 +172,5 @@ const getNextAccount = () => {
   accountIndex += 1;
   return accountMeta;
 }
-  return { programAddress: instruction.programAddress, accounts: { heir: getNextAccount(), vault: getNextAccount(), mint: getNextAccount(), tokenVault: getNextAccount(), vaultToken: getNextAccount(), recipientToken: getNextAccount(), tokenProgram: getNextAccount() }, data: getTokenClaimInstructionDataDecoder().decode(instruction.data) };
+  return { programAddress: instruction.programAddress, accounts: { heir: getNextAccount(), payer: getNextAccount(), vault: getNextAccount(), mint: getNextAccount(), tokenVault: getNextAccount(), vaultToken: getNextAccount(), recipientToken: getNextAccount(), tokenProgram: getNextAccount(), systemProgram: getNextAccount() }, data: getTokenClaimInstructionDataDecoder().decode(instruction.data) };
 }

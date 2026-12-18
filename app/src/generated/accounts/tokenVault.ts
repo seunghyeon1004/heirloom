@@ -6,7 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import { assertAccountExists, assertAccountsExist, combineCodec, decodeAccount, fetchEncodedAccount, fetchEncodedAccounts, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getBytesDecoder, getBytesEncoder, getStructDecoder, getStructEncoder, getU64Decoder, getU64Encoder, getU8Decoder, getU8Encoder, transformEncoder, type Account, type Address, type ClientWithRpc, type EncodedAccount, type FetchAccountConfig, type FetchAccountsConfig, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type GetAccountInfoApi, type GetMultipleAccountsApi, type HasAddress, type MaybeAccount, type MaybeEncodedAccount, type ReadonlyUint8Array } from '@solana/kit';
+import { assertAccountExists, assertAccountsExist, combineCodec, decodeAccount, fetchEncodedAccount, fetchEncodedAccounts, fixDecoderSize, fixEncoderSize, getAddressDecoder, getAddressEncoder, getArrayDecoder, getArrayEncoder, getBooleanDecoder, getBooleanEncoder, getBytesDecoder, getBytesEncoder, getI64Decoder, getI64Encoder, getStructDecoder, getStructEncoder, getU64Decoder, getU64Encoder, getU8Decoder, getU8Encoder, transformEncoder, type Account, type Address, type ClientWithRpc, type EncodedAccount, type FetchAccountConfig, type FetchAccountsConfig, type FixedSizeCodec, type FixedSizeDecoder, type FixedSizeEncoder, type GetAccountInfoApi, type GetMultipleAccountsApi, type HasAddress, type MaybeAccount, type MaybeEncodedAccount, type ReadonlyUint8Array } from '@solana/kit';
 import { getVaultStatusDecoder, getVaultStatusEncoder, type VaultStatus, type VaultStatusArgs } from '../types';
 
 export const TOKEN_VAULT_DISCRIMINATOR: ReadonlyUint8Array = new Uint8Array([121, 7, 84, 254, 151, 228, 43, 144]);
@@ -19,7 +19,19 @@ status: VaultStatus;
 /** Bit i set = vault.heirs[i] has claimed (or forfeited) their token share. */
 claimedBitmap: number; 
 /** Token balance frozen at the first token claim; shares are computed on it. */
-claimSnapshot: bigint; claimedTotal: bigint; bump: number;  };
+claimSnapshot: bigint; claimedTotal: bigint; bump: number; 
+/**
+ * Time of the first token claim on this record; the token sweep opens one claim window
+ * after it (never earlier than the vault's own deadline, since claims need the unlock).
+ */
+firstClaimAt: bigint; 
+/** Set by `token_sweep_unclaimed`; it runs once. */
+swept: boolean; 
+/**
+ * Amount the sweep owed heir i but could not deliver (ATA missing, frozen or not theirs).
+ * The heir takes it with `token_claim`. The token vault settles when all are zero.
+ */
+pending: Array<bigint>;  };
 
 export type TokenVaultArgs = { vault: Address | HasAddress; mint: Address | HasAddress; 
 /** Active until the first token claim, Claiming after it, Settled when every share is done. */
@@ -27,16 +39,28 @@ status: VaultStatusArgs;
 /** Bit i set = vault.heirs[i] has claimed (or forfeited) their token share. */
 claimedBitmap: number; 
 /** Token balance frozen at the first token claim; shares are computed on it. */
-claimSnapshot: number | bigint; claimedTotal: number | bigint; bump: number;  };
+claimSnapshot: number | bigint; claimedTotal: number | bigint; bump: number; 
+/**
+ * Time of the first token claim on this record; the token sweep opens one claim window
+ * after it (never earlier than the vault's own deadline, since claims need the unlock).
+ */
+firstClaimAt: number | bigint; 
+/** Set by `token_sweep_unclaimed`; it runs once. */
+swept: boolean; 
+/**
+ * Amount the sweep owed heir i but could not deliver (ATA missing, frozen or not theirs).
+ * The heir takes it with `token_claim`. The token vault settles when all are zero.
+ */
+pending: Array<number | bigint>;  };
 
 /** Gets the encoder for {@link TokenVaultArgs} account data. */
 export function getTokenVaultEncoder(): FixedSizeEncoder<TokenVaultArgs> {
-    return transformEncoder(getStructEncoder([['discriminator', fixEncoderSize(getBytesEncoder(), 8)], ['vault', getAddressEncoder()], ['mint', getAddressEncoder()], ['status', getVaultStatusEncoder()], ['claimedBitmap', getU8Encoder()], ['claimSnapshot', getU64Encoder()], ['claimedTotal', getU64Encoder()], ['bump', getU8Encoder()]]), (value) => ({ ...value, discriminator: TOKEN_VAULT_DISCRIMINATOR }));
+    return transformEncoder(getStructEncoder([['discriminator', fixEncoderSize(getBytesEncoder(), 8)], ['vault', getAddressEncoder()], ['mint', getAddressEncoder()], ['status', getVaultStatusEncoder()], ['claimedBitmap', getU8Encoder()], ['claimSnapshot', getU64Encoder()], ['claimedTotal', getU64Encoder()], ['bump', getU8Encoder()], ['firstClaimAt', getI64Encoder()], ['swept', getBooleanEncoder()], ['pending', getArrayEncoder(getU64Encoder(), { size: 5 })]]), (value) => ({ ...value, discriminator: TOKEN_VAULT_DISCRIMINATOR }));
 }
 
 /** Gets the decoder for {@link TokenVault} account data. */
 export function getTokenVaultDecoder(): FixedSizeDecoder<TokenVault> {
-    return getStructDecoder([['discriminator', fixDecoderSize(getBytesDecoder(), 8)], ['vault', getAddressDecoder()], ['mint', getAddressDecoder()], ['status', getVaultStatusDecoder()], ['claimedBitmap', getU8Decoder()], ['claimSnapshot', getU64Decoder()], ['claimedTotal', getU64Decoder()], ['bump', getU8Decoder()]]);
+    return getStructDecoder([['discriminator', fixDecoderSize(getBytesDecoder(), 8)], ['vault', getAddressDecoder()], ['mint', getAddressDecoder()], ['status', getVaultStatusDecoder()], ['claimedBitmap', getU8Decoder()], ['claimSnapshot', getU64Decoder()], ['claimedTotal', getU64Decoder()], ['bump', getU8Decoder()], ['firstClaimAt', getI64Decoder()], ['swept', getBooleanDecoder()], ['pending', getArrayDecoder(getU64Decoder(), { size: 5 })]]);
 }
 
 /** Gets the codec for {@link TokenVault} account data. */
@@ -89,5 +113,5 @@ export async function fetchAllMaybeTokenVault(
 }
 
 export function getTokenVaultSize(): number {
-  return 91;
+  return 140;
 }

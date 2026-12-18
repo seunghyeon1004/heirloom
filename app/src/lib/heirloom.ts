@@ -3,7 +3,10 @@ import {
   AccountRole,
   type Address,
   type TransactionSigner,
+  address,
   fetchEncodedAccount,
+  getAddressEncoder,
+  getProgramDerivedAddress,
   some,
   none,
   type Rpc,
@@ -24,8 +27,22 @@ import {
   getWithdrawInstructionAsync,
   getCancelInstructionAsync,
   getSetGuideHashInstructionAsync,
+  USDC_MINT,
   type Vault,
 } from '../generated';
+
+const TOKEN_PROGRAM = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ATA_PROGRAM = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+
+/** The vault's associated token account for the allowlisted USDC mint (it may not exist). */
+export async function vaultUsdcAccount(vault: Address): Promise<Address> {
+  const enc = getAddressEncoder();
+  const [ata] = await getProgramDerivedAddress({
+    programAddress: ATA_PROGRAM,
+    seeds: [enc.encode(vault), enc.encode(TOKEN_PROGRAM), enc.encode(USDC_MINT)],
+  });
+  return ata;
+}
 
 export { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus };
 export type { Vault };
@@ -128,7 +145,8 @@ export async function ixWithdraw(owner: TransactionSigner, lamports: bigint) {
 }
 
 export async function ixCancel(owner: TransactionSigner) {
-  return getCancelInstructionAsync({ owner });
+  const vault = await vaultAddress(owner.address);
+  return getCancelInstructionAsync({ owner, vault, vaultToken: await vaultUsdcAccount(vault) });
 }
 
 export async function ixSetGuideHash(owner: TransactionSigner, hash: Uint8Array) {
@@ -163,7 +181,8 @@ export async function ixSweepUnclaimed(owner: Address, claimedHeirs: Address[]) 
  * takes the vault's token-vault PDA (derived by the client) and refuses while it still exists.
  */
 export async function ixCloseSettled(owner: Address) {
-  return getCloseSettledInstructionAsync({ vault: await vaultAddress(owner), owner });
+  const vault = await vaultAddress(owner);
+  return getCloseSettledInstructionAsync({ vault, owner, vaultToken: await vaultUsdcAccount(vault) });
 }
 
 export async function ixGuardianPause(guardian: TransactionSigner, owner: Address, secs: number) {
