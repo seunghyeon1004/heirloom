@@ -654,64 +654,6 @@ fn token_sweep_after_the_deadline_pays_the_heirs_who_claimed_tokens() {
 }
 
 #[test]
-fn token_sweep_skips_a_frozen_payee_and_close_returns_it_to_the_owner() {
-    let mut env = Env::with_tokens();
-    let (a_ata, _) = env.heir_atas();
-    env.unlock();
-    let a = env.heir_a.insecure_clone();
-    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
-    let paid = env.token_balance(&a_ata);
-    env.write_token(a_ata, &USDC_MINT, &a.pubkey(), paid, true);
-    env.set_time(env.vault().paused_until + WINDOW);
-    let s = env.stranger.insecure_clone();
-    let left = env.token_balance(&env.vault_ata());
-    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
-    assert_eq!(env.token_balance(&env.vault_ata()), left, "undeliverable portion stays");
-    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
-    let o_ata = ata(&env.owner.pubkey(), &USDC_MINT);
-    let o_before = env.token_balance(&o_ata);
-    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
-    assert_eq!(env.token_balance(&o_ata) - o_before, left);
-}
-
-#[test]
-fn nobody_claims_tokens_the_sweep_settles_and_close_returns_them_to_the_owner() {
-    let mut env = Env::with_tokens();
-    env.unlock();
-    let a = env.heir_a.insecure_clone();
-    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
-    let s = env.stranger.insecure_clone();
-    err_has(env.send(env.token_sweep_ix(&[]), &s), "ClaimWindowOpen");
-    env.set_time(env.vault().paused_until + WINDOW);
-    env.send(env.token_sweep_ix(&[]), &s).unwrap();
-    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
-    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
-    assert_eq!(env.token_balance(&ata(&env.owner.pubkey(), &USDC_MINT)), 110 * USDC);
-}
-
-#[test]
-fn a_token_only_claim_then_no_sol_claim_the_sol_sweep_settles_and_close_returns_sol() {
-    let mut env = Env::with_tokens();
-    let (a_ata, b_ata) = env.heir_atas();
-    env.unlock();
-    let a = env.heir_a.insecure_clone();
-    let b = env.heir_b.insecure_clone();
-    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
-    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
-    env.set_time(env.vault().paused_until + WINDOW);
-    let s = env.stranger.insecure_clone();
-    env.send(env.sol_sweep_ix(&[]), &s).unwrap();
-    let v = env.vault();
-    assert_eq!((v.status, v.claimed_total), (VaultStatus::Settled, 0));
-    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
-    let o = env.owner.pubkey();
-    let before = env.lamports(&o);
-    let all = env.lamports(&env.vault_key());
-    env.send(env.close_settled_ix(), &s).unwrap();
-    assert_eq!(env.lamports(&o) - before, all, "unclaimed SOL returns to the owner's address");
-}
-
-#[test]
 fn a_fake_token_vault_or_vault_token_account_is_refused() {
     let mut env = Env::with_tokens();
     let (a_ata, _) = env.heir_atas();
@@ -736,6 +678,208 @@ fn a_fake_token_vault_or_vault_token_account_is_refused() {
     let mut ix = env.cancel_ix();
     ix.accounts[2].pubkey = Pubkey::new_unique();
     err_has(env.send(ix, &owner), "ConstraintSeeds");
+}
+
+// ---------- audit regressions: F1 to F4, the SOL twin of F1 (F6), and third-party dust ----------
+
+/// F1: nobody claims tokens. After the deadline the sweep is refused and nothing reaches the
+/// owner; the tokens stay claimable by the heirs.
+#[test]
+fn audit_f1_nobody_claims_tokens_the_sweep_is_refused_and_heirs_can_still_claim() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.token_sweep_ix(&[]), &s), "NoClaimsYet");
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    assert_eq!(env.token_balance(&a_ata), 101 * USDC * 6 / 10);
+    assert_eq!(env.token_balance(&ata(&env.owner.pubkey(), &USDC_MINT)), 9 * USDC, "the owner got nothing");
+}
+
+/// F6 (SOL twin of F1, reachable only through a token-first claim): heirs claim only tokens.
+/// After the deadline the SOL sweep with no SOL claim is refused; the SOL stays claimable.
+#[test]
+fn audit_f6_token_only_claims_then_the_sol_sweep_is_refused_and_sol_stays_claimable() {
+    let mut env = Env::with_tokens();
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.sol_sweep_ix(&[]), &s), "NoClaimsYet");
+    assert_ne!(env.vault().status, VaultStatus::Settled);
+    let snapshot = env.vault().claim_snapshot;
+    let before = env.lamports(&a.pubkey());
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    assert_eq!(env.lamports(&a.pubkey()) + 5000 - before, snapshot * 6000 / 10_000);
+}
+
+/// F2: USDC sent straight to the vault's ATA, with no token vault record, is claimable by the
+/// heirs: the first token claim creates the record (the heir pays its rent).
+#[test]
+fn audit_f2_usdc_sent_straight_to_the_vault_ata_is_claimable_by_heirs() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), 50 * USDC, false);
+    assert!(env.tvault().is_none());
+    let (a_ata, b_ata) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    assert_eq!(env.token_balance(&a_ata), 30 * USDC);
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Claiming);
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    assert_eq!(env.token_balance(&b_ata), 20 * USDC);
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
+}
+
+/// F2: `cancel` and `close_settled` refuse while the vault's ATA holds USDC, record or not.
+#[test]
+fn audit_f2_cancel_and_close_settled_refuse_while_the_vault_ata_holds_usdc() {
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), 5 * USDC, false);
+    let owner = env.owner.insecure_clone();
+    err_has(env.send(env.cancel_ix(), &owner), "TokenBalanceInVault");
+
+    let mut env = Env::new();
+    env.init_vault(SOL);
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), 5 * USDC, false);
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.close_settled_ix(), &s), "TokenBalanceInVault");
+    // The heirs still reach it, then everything closes.
+    let (a_ata, b_ata) = env.heir_atas();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    env.send(env.token_claim_ix(&b.pubkey(), &b_ata), &b).unwrap();
+    assert_eq!(env.token_balance(&a_ata) + env.token_balance(&b_ata), 5 * USDC);
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    env.send(env.close_settled_ix(), &s).unwrap();
+}
+
+/// Dust cannot block `cancel`: the owner drains whatever sits in the ATA and cancels in one
+/// transaction, with or without a token vault record.
+#[test]
+fn audit_dust_cannot_block_cancel_the_owner_drains_and_cancels_in_one_transaction() {
+    for with_record in [false, true] {
+        let mut env = if with_record { Env::with_tokens() } else {
+            let mut e = Env::new();
+            e.init_vault(SOL);
+            e
+        };
+        let va = env.vault_ata();
+        let held = env.token_balance(&va);
+        env.write_token(va, &USDC_MINT, &env.vault_key(), held + 1, false);
+        let owner = env.owner.insecure_clone();
+        let o = owner.pubkey();
+        let o_before = env.token_balance(&ata(&o, &USDC_MINT));
+        env.send_many(&[env.close_token_ix(&o), env.cancel_ix()], &[&owner]).unwrap();
+        assert!(env.svm.get_account(&env.vault_key()).map(|a| a.data.is_empty()).unwrap_or(true));
+        assert_eq!(env.token_balance(&ata(&o, &USDC_MINT)) - o_before, held + 1);
+    }
+}
+
+/// F3: a claimed payee the sweep cannot pay (frozen ATA) keeps the amount. The token vault does
+/// not settle, nobody can close it, and the heir pulls the amount to another account. Tokens
+/// that arrived meanwhile go to that last payout, so the ATA is empty when it settles.
+#[test]
+fn audit_f3_a_frozen_payee_keeps_the_amount_and_pulls_it_later() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let paid = env.token_balance(&a_ata);
+    env.write_token(a_ata, &USDC_MINT, &a.pubkey(), paid, true);
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    let left = env.token_balance(&env.vault_ata());
+    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
+    assert_eq!(env.token_balance(&env.vault_ata()), left);
+    assert_ne!(env.tvault().unwrap().status, VaultStatus::Settled, "a pending payee keeps it open");
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    err_has(env.send(env.token_sweep_ix(&[a_ata]), &s), "AlreadySwept");
+    let va = env.vault_ata();
+    env.write_token(va, &USDC_MINT, &env.vault_key(), left + 2, false);
+    let other = Pubkey::new_unique();
+    env.write_token(other, &USDC_MINT, &a.pubkey(), 0, false);
+    env.send(env.token_claim_ix(&a.pubkey(), &other), &a).unwrap();
+    assert_eq!(env.token_balance(&other), left + 2);
+    assert_eq!(env.token_balance(&env.vault_ata()), 0);
+    assert_eq!(env.tvault().unwrap().status, VaultStatus::Settled);
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &other), &a), "VaultSettled");
+}
+
+/// F3: a claimed payee with no ATA at all is not skipped into the owner's pocket either.
+#[test]
+fn audit_f3_a_payee_without_an_ata_keeps_the_amount() {
+    let mut env = Env::with_tokens();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let bank = Pubkey::new_unique();
+    env.write_token(bank, &USDC_MINT, &a.pubkey(), 0, false);
+    env.send(env.token_claim_ix(&a.pubkey(), &bank), &a).unwrap();
+    let a_ata = ata(&a.pubkey(), &USDC_MINT);
+    assert!(env.svm.get_account(&a_ata).is_none());
+    env.set_time(env.vault().paused_until + WINDOW);
+    let s = env.stranger.insecure_clone();
+    let left = env.token_balance(&env.vault_ata());
+    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    let before = env.token_balance(&bank);
+    env.send(env.token_claim_ix(&a.pubkey(), &bank), &a).unwrap();
+    assert_eq!(env.token_balance(&bank) - before, left);
+    assert_eq!(env.token_balance(&ata(&env.owner.pubkey(), &USDC_MINT)), 9 * USDC);
+}
+
+/// F4: an empty token vault the owner never closed does not block `close_settled`: anyone closes
+/// it once the vault is no longer active. While the vault is active only the owner can.
+#[test]
+fn audit_f4_anyone_closes_an_empty_token_vault_once_claims_have_started() {
+    let mut env = Env::with_tokens();
+    let owner = env.owner.insecure_clone();
+    let o = owner.pubkey();
+    env.send(env.token_withdraw_ix(&o, &ata(&o, &USDC_MINT), 101 * USDC), &owner).unwrap();
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    let b = env.heir_b.insecure_clone();
+    env.send(env.sol_claim_ix(&a.pubkey()), &a).unwrap();
+    env.send(env.sol_claim_ix(&b.pubkey()), &b).unwrap();
+    err_has(env.send(env.close_settled_ix(), &s), "TokenVaultOpen");
+    env.send(env.close_token_ix(&s.pubkey()), &s).unwrap();
+    env.send(env.close_settled_ix(), &s).unwrap();
+}
+
+/// The record cannot be reset while heirs are owed: a partly claimed token vault holds a
+/// balance, so nobody can close it and an heir cannot claim twice.
+#[test]
+fn audit_a_partly_claimed_token_vault_cannot_be_closed_and_reopened() {
+    let mut env = Env::with_tokens();
+    let (a_ata, _) = env.heir_atas();
+    env.unlock();
+    let a = env.heir_a.insecure_clone();
+    env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a).unwrap();
+    let s = env.stranger.insecure_clone();
+    err_has(env.send(env.close_token_ix(&s.pubkey()), &s), "TokenVaultNotSettled");
+    err_has(env.send(env.token_claim_ix(&a.pubkey(), &a_ata), &a), "AlreadyClaimed");
 }
 
 #[test]
