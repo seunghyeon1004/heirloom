@@ -18,12 +18,13 @@ import {
   ixGuardianPause,
   ixsCancel,
   ixSetGuideHash,
-  ixCloseSettled,
   type VaultSnapshot,
   type VaultView,
   LAMPORTS_PER_SOL,
 } from '@/lib/heirloom';
 import { Review, type PendingTx } from './Review';
+import { UsdcHeir, UsdcOwner } from './Usdc';
+import { closeOut, type CloseOut } from '@/lib/usdc';
 import { walletClient } from '@/lib/wallet';
 import { useConnectedWallet } from '@solana/kit-plugin-wallet/react';
 import { WalletConnect } from './WalletConnect';
@@ -541,6 +542,7 @@ function OwnerPanel(props: PanelProps & { personas: Personas; walletAddr: Addres
     <>
       <CheckIn {...props} snap={snap} view={view} />
       <Funds {...props} snap={snap} view={view} />
+      <UsdcOwner {...props} ownerAddr={snap.data.owner} snap={snap} view={view} />
       <GuideComposer {...props} snap={snap} />
       {view.phase === 'claiming' && (
         <p className="notice">Heirs have started claiming, so the owner can no longer change or withdraw from this vault.</p>
@@ -553,26 +555,47 @@ function OwnerPanel(props: PanelProps & { personas: Personas; walletAddr: Addres
 function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { snap: VaultSnapshot }) {
   const mine = pending?.explain.action === 'close_settled';
   const owner = snap.data.owner;
+  const [plan, setPlan] = useState<CloseOut | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => closeOut(rpc, me, owner).then((p) => live && setPlan(p)).catch(() => {});
+    load();
+    const id = setInterval(load, 5000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [me, owner]);
+  const withTokens = (plan?.ixs.length ?? 0) > 1;
   return (
     <section className="sheet">
       <h2>Close the settled vault</h2>
-      <p className="small muted">Every heir has been paid. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
+      <p className="small muted">Every heir has claimed their SOL. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
+      {plan?.blocker && (
+        <p className="notice" data-close="held">
+          The vault cannot close yet. {plan.blocker}
+        </p>
+      )}
       {mine && pending ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Vault closed')} />
       ) : (
         <div className="row">
           <button
             className="btn btn-primary"
-            disabled={!!pending}
+            disabled={!!pending || !plan || !!plan.blocker}
             onClick={() =>
               setPending({
                 title: 'Close the settled vault',
                 signer: me,
                 confirmLabel: 'Sign and close',
-                build: async () => [await ixCloseSettled(owner)],
+                build: async () => {
+                  const p = await closeOut(rpc, me, owner);
+                  if (p.blocker) throw new Error(p.blocker);
+                  return p.ixs;
+                },
                 rows: [
-                  ['Program', 'Heirloom close_settled'],
-                  ['Returns to the owner', `${formatSol(snap.lamports)} SOL rent deposit`],
+                  ['Program', withTokens ? 'Heirloom close_token_vault, then close_settled' : 'Heirloom close_settled'],
+                  ['Returns to the owner', `${formatSol(snap.lamports)} SOL rent deposit${withTokens ? ', plus the USDC accounts\u2019 rent and any USDC that arrived after settlement' : ''}`],
                 ],
                 explain: { action: 'close_settled', owner, amountLamports: snap.lamports.toString() },
               })
@@ -1006,6 +1029,7 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
   }
 
   return (
+    <>
     <section className="sheet">
       <h2>{heir.claimed ? 'You have claimed' : canClaim ? 'Your share is ready' : 'Waiting'}</h2>
       <p className="small">
@@ -1044,6 +1068,8 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
         </div>
       )}
     </section>
+    <UsdcHeir me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />
+    </>
   );
 }
 
