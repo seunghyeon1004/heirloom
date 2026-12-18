@@ -352,11 +352,10 @@ pub fn handle_token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaim
     let tv = &ctx.accounts.token_vault;
     require!(tv.claimed_bitmap != 0, HeirloomError::NoClaimsYet);
     require!(!tv.swept, HeirloomError::AlreadySwept);
-    let deadline = tv
-        .first_claim_at
-        .checked_add(CLAIM_WINDOW_SECS)
-        .ok_or(HeirloomError::Overflow)?
-        .max(claim_deadline(vault)?);
+    // The token window counts from this record's first token claim only. That claim needed the
+    // unlock, so it is never earlier than the vault's first claim of any asset; a later first
+    // SOL claim moves only the SOL window (F8), not this one.
+    let deadline = tv.first_claim_at.checked_add(CLAIM_WINDOW_SECS).ok_or(HeirloomError::Overflow)?;
     require!(now >= deadline, HeirloomError::ClaimWindowOpen);
     let mint = ctx.accounts.mint.key();
     let available = ctx.accounts.vault_token.amount;

@@ -36,7 +36,9 @@ pub struct Vault {
     pub created_at: i64,
     // While Active: end of the guardian pause (0 = none).
     // From the first claim on: the time of that first claim, which is the
-    // moment the vault actually unlocked. Reusing the field keeps the
+    // moment the vault actually unlocked. If a token claim came first, the
+    // first SOL claim moves it to its own time: the SOL claim window counts
+    // from it (F8). Reusing the field keeps the
     // 371-byte layout of vaults already on devnet; `unlock_at` is unaffected
     // because the first claim can only happen at or after it.
     // (Plain comments: Anchor's IDL would copy doc comments onto the
@@ -110,9 +112,9 @@ pub fn full_bitmap(n: usize) -> u8 {
     }
 }
 
-/// End of the claim window: after this, unclaimed shares can be swept to the
-/// heirs who claimed. Only meaningful once the vault is Claiming, when
-/// `unlock_at()` is frozen at the first-claim time (see `paused_until`).
+/// End of the SOL claim window: after this, unclaimed SOL shares can be swept to
+/// the heirs who claimed SOL. Only meaningful once a SOL claim exists, when
+/// `unlock_at()` is frozen at the first SOL claim time (see `paused_until`).
 pub fn claim_deadline(vault: &Vault) -> Result<i64> {
     vault
         .unlock_at()?

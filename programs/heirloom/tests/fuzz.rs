@@ -214,6 +214,8 @@ struct World {
     last_pause_at: i64,
     /// Time of the first successful claim, tracked by the model itself.
     first_claim_at: Option<i64>,
+    /// Time of the first successful SOL claim: the SOL claim window counts from it (F8).
+    sol_first: Option<i64>,
     frozen: Option<Vault>,
     outsiders_start: [u64; 3],
     steps: Vec<String>,
@@ -253,6 +255,7 @@ impl World {
             stray_after_snapshot: 0,
             last_pause_at: 0,
             first_claim_at: None,
+            sol_first: None,
             frozen: None,
             outsiders_start: [0; 3],
             steps: vec![],
@@ -959,6 +962,17 @@ impl World {
             self.frozen = self.vault();
             prop_assert_eq!(self.vault().unwrap().claim_snapshot, available);
         }
+        if p.claimed_bitmap == 0 {
+            // The first SOL claim (re)starts the SOL window, even after a token-first claim (F8).
+            prop_assert_eq!(self.vault().unwrap().paused_until, now, "first SOL claim did not restart the SOL window");
+            self.sol_first = Some(now);
+            if let Some(f) = self.frozen.as_mut() {
+                f.paused_until = now;
+            }
+            if p.status != VaultStatus::Active {
+                hit(5);
+            }
+        }
         self.paid[idx] += owed;
         Ok(())
     }
@@ -1095,7 +1109,7 @@ impl World {
             && tv.status != VaultStatus::Settled
             && !tv.swept
             && tv.claimed_bitmap != 0
-            && now >= token_deadline.max(self.deadline());
+            && now >= token_deadline;
         if !due {
             prop_assert!(r.is_err(), "token sweep not due succeeded (no token claim, swept, settled or early)");
             prop_assert_eq!(self.tbal(&self.vault_ata()), pre_vbal);
@@ -1208,6 +1222,11 @@ impl World {
         }
         // A due sweep never fails.
         prop_assert!(r.is_ok(), "due sweep failed: {:?}", r);
+        // F8 invariant: forfeited SOL only becomes sweepable one full window after the first SOL
+        // claim, so no heir gets more than its share of the snapshot (or, as last claimer, the
+        // remainder) before every co-heir has had that window.
+        let sol_first = self.sol_first.expect("a SOL sweep needs a SOL claim");
+        prop_assert!(now >= sol_first + WINDOW, "SOL forfeits swept before one window after the first SOL claim");
         let v = self.vault().unwrap();
         prop_assert_eq!(v.status, VaultStatus::Settled);
         // Model: amounts are pro rata over ALL claimed heirs (last one gets the
@@ -1399,6 +1418,9 @@ impl World {
             if v.status == VaultStatus::Active {
                 sim.first_claim_at = Some(sim.now());
             }
+            if v.claimed_bitmap == 0 {
+                sim.sol_first = Some(sim.now());
+            }
         }
         if tok_open {
             let t = sim.tvault();
@@ -1457,6 +1479,7 @@ impl World {
             stray_after_snapshot: self.stray_after_snapshot,
             last_pause_at: self.last_pause_at,
             first_claim_at: self.first_claim_at,
+            sol_first: self.sol_first,
             frozen: self.frozen.clone(),
             outsiders_start: self.outsiders_start,
             steps: vec![],
@@ -1474,9 +1497,10 @@ impl World {
 }
 
 impl World {
-    /// The model's own claim deadline: one window after the first claim.
+    /// The model's own SOL claim deadline: one window after the first SOL claim (F8). With no
+    /// SOL claim yet the SOL sweep is refused anyway (F6).
     fn deadline(&self) -> i64 {
-        self.first_claim_at.expect("claiming implies a first claim") + WINDOW
+        self.sol_first.map(|t| t + WINDOW).unwrap_or(i64::MAX)
     }
 }
 
@@ -1488,8 +1512,9 @@ static STEPS: AtomicU64 = AtomicU64::new(0);
 /// Audit paths reached (successful steps): a claim that created the record (F2), a pull of a
 /// pending amount (F3), a sweep that left something pending (F3), a close of an empty record
 /// after claims started (F4), dust into a vault ATA that had no record.
-static PATHS: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
-const PATH_NAMES: [&str; 5] = ["claim_new_record", "pull_pending", "sweep_left_pending", "close_empty", "dust_no_record"];
+static PATHS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+const PATH_NAMES: [&str; 6] =
+    ["claim_new_record", "pull_pending", "sweep_left_pending", "close_empty", "dust_no_record", "sol_first_after_token"];
 fn hit(i: usize) {
     PATHS[i].fetch_add(1, Ordering::Relaxed);
 }

@@ -33,6 +33,12 @@ pub fn handle_claim(ctx: Context<Claim>) -> Result<()> {
     let bit = 1u8 << idx;
     require!(vault.claimed_bitmap & bit == 0, HeirloomError::AlreadyClaimed);
     begin_claiming(vault, available, now)?;
+    if vault.claimed_bitmap == 0 {
+        // First SOL claim: the SOL claim window counts from now, so co-heirs always get a full
+        // window after it, even if a token claim started the claiming long before (F8). When SOL
+        // is claimed first (always, on vaults without tokens) begin_claiming already set it to now.
+        vault.paused_until = now;
+    }
 
     // Effects before interactions: mark claimed first.
     vault.claimed_bitmap |= bit;

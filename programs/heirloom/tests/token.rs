@@ -1042,7 +1042,7 @@ fn audit_f8_the_sweep_opens_one_window_after_the_first_sol_claim_and_tokens_keep
     let s = env.stranger.insecure_clone();
     // Tokens: one window after the first token claim, not moved by the later SOL claim.
     env.set_time(t0 + WINDOW);
-    env.send(env.token_sweep_ix(&[a.pubkey()]), &s).unwrap();
+    env.send(env.token_sweep_ix(&[a_ata]), &s).unwrap();
     err_has(env.send(env.sol_sweep_ix(&[a.pubkey()]), &s), "ClaimWindowOpen");
     env.set_time(t1 + WINDOW);
     env.send(env.sol_sweep_ix(&[a.pubkey()]), &s).unwrap();
