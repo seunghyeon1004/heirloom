@@ -2,9 +2,9 @@
 
 Status: internal review (AI-assisted, Solana auditor checklist), not a paid audit. Devnet only.
 Date: 2026-12-10, updated 2026-12-11 after an independent audit (9/10, no Critical, High or Medium). Program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`, Anchor 1.2.1.
-Scope of the review and of that independent audit: the SOL-only program on `main`. The independent audit covered the code as of 2026-12-11 (deployed source `f8b3ca7`, which includes the fixes for its findings). It did **not** see anything on branch `grant-scope`: no token code (`tokens.rs`), not the token accounts added to `cancel` and `close_settled`, and not the change to `sweep_unclaimed`. Also in scope: the dependency tree and the Kit client helpers in `app/src/lib/heirloom.ts`.
+Scope of the review and of that independent audit: the SOL-only program as it was on `main` before 2026-12-21. The independent audit covered the code as of 2026-12-11 (deployed source `f8b3ca7`, which includes the fixes for its findings). It did **not** see anything that came in from branch `grant-scope` (merged 2026-12-21): no token code (`tokens.rs`), not the token accounts added to `cancel` and `close_settled`, and not the change to `sweep_unclaimed`. Also in scope: the dependency tree and the Kit client helpers in `app/src/lib/heirloom.ts`.
 
-2026-12-18: the USDC token vault (branch `grant-scope`) is reviewed in [its own section](#usdc-token-vault-branch-grant-scope-not-deployed). **It is not deployed**, and its review is internal and AI-assisted only (see that section). The deployment facts below describe the program on devnet today, which has no token support.
+2026-12-21: the USDC token vault is reviewed in [its own section](#usdc-token-vault-deployed-to-devnet-2026-12-21). It was deployed to devnet on 2026-12-21; its review is internal and AI-assisted only (see that section). The deployment facts below describe the program on devnet today, which has SOL and USDC.
 
 ## Deployment facts
 
@@ -14,15 +14,15 @@ Scope of the review and of that independent audit: the SOL-only program on `main
 | Program id | `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv` |
 | ProgramData | `7qAsVQ8AaTTa3og6Qm6da8tFFqSrGxwaLmGNRMSGQzcq` |
 | Upgrade authority (public key) | `FsAJNXKPoaxFsFXqBMzSDK4bfYK3F1jAmVzBdebWF3AK` (throwaway devnet deployer) |
-| Source commit | `f8b3ca7eb9e38d9334e2bbf485c6a84a656143a7` (public repo) |
-| Deployed binary | verified build, sBPF v3, 225,144 bytes, deployed 2026-12-11 in slot 531756658, tx `3YxHvPPeSbmir5RzaCmXv8JDnBo1HGfX1oZ9byg88eftznwRpUtwFsSbjEFPN1mLkukF649h76wpAgZ2vzJxRfKH` |
-| Verified build hash (`solana-verify build`) | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` |
-| On-chain hash (`solana-verify get-program-hash -u devnet`) | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` (equal) |
-| Rebuild from a fresh clone of the public repo at that commit | `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c` (equal) |
+| Source commit | `e9bdee6` (public repo, merge of `grant-scope` into `main`) |
+| Deployed binary | verified build, sBPF v3, 366,544 bytes, deployed 2026-12-21 in slot 535326218, tx `547fnQBty1BYbLVbKkrojSFVuhQ3eZkZW6CkCgJFEdH8vXdcLrdzZLbhrWsmk3CaFoV4fnTvRfnCzzJ4QnFzpdCJ` |
+| Verified build hash (`solana-verify build`) | `e63e1a35f7cd559b8748a4b16d1e6ff4dde881c93b53b00d26f997dcb2678f34` |
+| On-chain hash (`solana-verify get-program-hash -u devnet`) | `e63e1a35f7cd559b8748a4b16d1e6ff4dde881c93b53b00d26f997dcb2678f34` (equal) |
+| Rebuild from a fresh clone of the public repo at that commit | not repeated for this upgrade (the build was made from the working tree at `e9bdee6`); it was done for the 12/11 binary |
 | IDL | upgraded on-chain with `anchor idl upgrade`; `anchor idl fetch` returns exactly `target/idl/heirloom.json` |
-| Previous binary | slot 519520050, hash `b8c00fd6...fbb`, 198,944 bytes; program data extended by 50,000 bytes for the upgrade |
+| Previous binary | SOL only, commit `f8b3ca7`, slot 531756658, hash `c63f163e47b6c51ebae0c929c4d4d5d40fad41e3a51098ff0e40210a8870e61c`, 225,144 bytes, tx `3YxHvPPeSbmir5RzaCmXv8JDnBo1HGfX1oZ9byg88eftznwRpUtwFsSbjEFPN1mLkukF649h76wpAgZ2vzJxRfKH`; program data extended by 150,000 bytes for the upgrade. Before that: slot 519520050, hash `b8c00fd6...fbb`, 198,944 bytes |
 
-The binary on devnet is the one tested: the 39 LiteSVM tests, the Surfpool end-to-end tests and a 10,000-case release fuzz run were all re-run against this exact file (hash above). A mainnet deployment would still need the upgrade authority moved to a multisig or made immutable.
+The binary on devnet is the one tested: on 2026-12-21 the LiteSVM tests (vault 40, token 35), the default fuzz run, the 32 Surfpool tests and `compat:deployed` were re-run against this exact file (hash above) before the upgrade. A 20,000-case release fuzz run on the same file passed the same day, in both phases (all instructions: 600,729 steps, 1,427 s; token endgame: 598,948 steps, 1,345 s); it finished after the upgrade transaction. After the upgrade, `app/scripts/devnet-scenario.mts` (SOL) and `app/scripts/devnet-usdc-scenario.mts` (USDC, with test USDC from the Circle faucet) both passed on devnet. The two audits and the re-audit of 12/18 ran against the `anchor build` output of the same source (sha256 `3875afff...`), not against this file. A mainnet deployment would still need the upgrade authority moved to a multisig or made immutable.
 
 ### Live check on devnet (2026-12-11, `app/scripts/devnet-scenario.mts`)
 
@@ -35,7 +35,7 @@ A throwaway owner created a vault with heirs at 99.99% and 0.01% (both empty wal
 ```bash
 # 1. Deterministic build from the workspace root
 solana-verify build --library-name heirloom --arch v3
-solana-verify get-executable-hash target/deploy/heirloom.so      # c63f163e...e61c
+solana-verify get-executable-hash target/deploy/heirloom.so      # e63e1a35...8f34
 
 # 2. Deploy exactly that file (do not run anchor build in between; it would overwrite it)
 solana program extend 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv <bytes> --url devnet --keypair <upgrade-authority>
@@ -44,7 +44,7 @@ solana program deploy target/deploy/heirloom.so --program-id 2GvFQtnM7cGaM9wso5i
 
 # 3. Anyone can check that the chain runs the public source
 solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv
-git clone https://github.com/seunghyeon1004/heirloom && cd heirloom && git checkout f8b3ca7
+git clone https://github.com/seunghyeon1004/heirloom && cd heirloom && git checkout e9bdee6
 solana-verify build --library-name heirloom --arch v3 && solana-verify get-executable-hash target/deploy/heirloom.so
 ```
 
@@ -246,9 +246,9 @@ Mutation check (2,000 cases each, the injected bug reverted after each run):
 | Non-last share computed on the live balance instead of the snapshot | invariant 1 |
 | `set_guide_hash` writes `claimed_total` | invariant 9 |
 
-## USDC token vault (branch `grant-scope`, not deployed)
+## USDC token vault (deployed to devnet 2026-12-21)
 
-**Review status: internal, AI-assisted only.** This section is not covered by the independent audit above (which never saw token code), and there is no paid human audit. Devnet only, not deployed.
+**Review status: internal, AI-assisted only.** This section is not covered by the independent audit above (which never saw token code), and there is no paid human audit. Devnet only.
 
 Design and go decision: `docs/USDC_DECISION.md`. Code: `programs/heirloom/src/instructions/tokens.rs`. Tests: `programs/heirloom/tests/token.rs` (25 LiteSVM tests) and the token operations in `fuzz.rs`.
 
@@ -329,7 +329,7 @@ Compute units (LiteSVM, release build, after the audit fixes and F8, binary `387
 
 Account sizes (test `account_layout_sizes`): `Vault` 371 bytes, unchanged from the deployed program. `TokenVault` 140 bytes (8 discriminator + 132), new on this branch: vault, mint, status, claimed bitmap, snapshot, claimed total, bump, first token claim time, swept flag, five pending amounts.
 
-Program size: the `.so` grows from 220,864 bytes (`main`) to 360,696 bytes (anchor-spl, the token CPIs and the audit fixes including F8; sha256 `3875afff...`). The devnet program account needs `solana program extend` before this upgrade.
+Program size: the `.so` grows from 220,864 bytes (`main`) to 360,696 bytes (anchor-spl, the token CPIs and the audit fixes including F8; sha256 `3875afff...`). The verified build that went to devnet is 366,544 bytes; the program account was extended by 150,000 bytes for it.
 
 Client compatibility: `cancel` and `close_settled` gained two last accounts, the token vault PDA and the vault's USDC ATA. `npm run compat:deployed` (in `app/`) checks this for real: it downloads the binary deployed on devnet today (read only, programdata `7qAsVQ8AaTTa3og6Qm6da8tFFqSrGxwaLmGNRMSGQzcq`, last deployed at slot 531756658) and runs both clients against it and against the branch binary on a Surfpool surfnet with throwaway keys. Result on 2026-12-18:
 
@@ -393,7 +393,7 @@ Client compatibility: `claim` gained the `recipient` account, so the old client'
 
 - `MIN_INTERVAL_SECS = 60` and a zero grace period exist for live demos. **Mainnet blocker**: raise the floor to days.
 - No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority (the verifiable build is already in place).
-- Deployed program: native SOL only. The USDC token vault (one allowlisted mint, devnet USDC) is on branch `grant-scope` and not deployed; internal AI-assisted review only. Accepted risk: Circle's freeze authority over USDC can freeze the vault's token account (then no token can move, and the parent vault can never be closed, so about 0.0035 SOL of rent stays locked) and the owner's token account (then the owner cannot drain the token side to cancel until it is unfrozen).
+- Deployed program: native SOL and the USDC token vault (one allowlisted mint, devnet USDC), on devnet since 2026-12-21. The token code had internal AI-assisted review only. Accepted risk: Circle's freeze authority over USDC can freeze the vault's token account (then no token can move, and the parent vault can never be closed, so about 0.0035 SOL of rent stays locked) and the owner's token account (then the owner cannot drain the token side to cancel until it is unfrozen).
 - A claim of either asset ends the owner's control and freezes both snapshots. The SOL claim window counts from the first SOL claim, the token window from the first token claim (F8, F7). An asset nobody has claimed cannot be swept: it stays claimable by the heirs, and the parent's rent stays locked until they do. The app's USDC screens are on the branch and stay off until the program upgrade.
 - If no heir ever claims, funds stay in the vault.
 - One vault per owner.

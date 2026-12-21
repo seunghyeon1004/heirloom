@@ -9,20 +9,18 @@ Record the result at the bottom and commit it.
 
 ## Which app to open
 
-**You will be sent a preview link** (a Vercel preview deployment of branch `grant-scope`). Use
-that link for every step below; you do not need to install or run anything except Phantom.
-Write the link down in the result block.
+Use the live app, https://heirloom-nine-gray.vercel.app, for every step below; you do not need
+to install or run anything except Phantom. Since 2026-12-21 it has the wallet fixes and the
+devnet program has USDC. The e-mail check-in relay is switched off there, so skip the relay
+steps unless you run the local fallback.
 
-Do not use https://heirloom-nine-gray.vercel.app for this test until `grant-scope` is merged and
-deployed: the wallet fixes are not there yet.
-
-Fallback, only if no preview link arrives (needs a terminal and Node):
+Local fallback, needed only for the relay steps (needs a terminal and Node):
 
 ```
 cd app && npm install && npm run phantom-check
 ```
 
-It starts the `grant-scope` app on http://127.0.0.1:3000 against devnet and switches on the
+It starts the app on http://127.0.0.1:3000 against devnet and switches on the
 e-mail check-in relay for local testing. On the first run it makes a throwaway relay fee-payer
 key in `app/.phantom-check/` (gitignored; the secret is never printed) and prints only that
 key's public address and balance. Fund that address once with 0.1 devnet SOL at
