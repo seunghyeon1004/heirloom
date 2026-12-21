@@ -307,7 +307,7 @@ export default function HeirloomApp() {
             const asGuardian = who === 'guardian' || (who === 'wallet' && guardHere);
             return (
               <>
-                {asHeir && <HeirPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />}
+                {asHeir && <HeirPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} balance={myBal} />}
                 {asGuardian && <GuardianPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />}
                 {who === 'wallet' && !asHeir && !asGuardian && (
                   <section className="sheet">
@@ -545,7 +545,10 @@ function OwnerPanel(props: PanelProps & { personas: Personas; walletAddr: Addres
       <UsdcOwner {...props} ownerAddr={snap.data.owner} snap={snap} view={view} />
       <GuideComposer {...props} snap={snap} />
       {view.phase === 'claiming' && (
-        <p className="notice">Heirs have started claiming, so the owner can no longer change or withdraw from this vault.</p>
+        <p className="notice" data-close="waiting">
+          Heirs have started claiming, so the owner can no longer change or withdraw from this vault. You can close it once every heir has
+          claimed their SOL: a “Close the settled vault” section then appears here.
+        </p>
       )}
       {view.phase === 'settled' && <CloseSettled {...props} snap={snap} />}
     </>
@@ -979,7 +982,10 @@ function GuideComposer({ me, snap, view, pending, setPending, done }: PanelProps
 
 // ---------------- heir ----------------
 
-function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: PanelProps & { ownerAddr: Address }) {
+/** A claim costs one signature fee; below this the wallet cannot pay it. */
+const CLAIM_FEE_LAMPORTS = 10_000n;
+
+function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done, balance }: PanelProps & { ownerAddr: Address; balance?: bigint }) {
   const [guideOk, setGuideOk] = useState<null | { text: string; verified: boolean }>(null);
   const idx = snap ? snap.data.heirs.findIndex((h) => h.key === me.address) : -1;
   const heir = view && idx >= 0 ? view.heirs[idx] : null;
@@ -1039,6 +1045,11 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
             ? `You can claim ${formatSol(payout)} SOL, your ${heir.shareBps / 100}% share.`
             : `The owner is still checking in. If they stop, you can claim in ${clock(view.secondsToUnlock)}.`}
       </p>
+      {canClaim && balance != null && balance < CLAIM_FEE_LAMPORTS && (
+        <p className="notice" data-fee="sol">
+          This wallet holds {formatSol(balance)} SOL, too little to pay the network fee for a claim. Use “Add test SOL” in the top bar first.
+        </p>
+      )}
       {pending?.explain.action === 'claim' ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Share claimed')} />
       ) : (
@@ -1068,7 +1079,7 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
         </div>
       )}
     </section>
-    <UsdcHeir me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />
+    <UsdcHeir me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} balance={balance} />
     </>
   );
 }

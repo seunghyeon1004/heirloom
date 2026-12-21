@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Address, TransactionSigner } from '@solana/kit';
 import { rpc } from '@/lib/tx';
 import { CLUSTER_LABEL } from '@/lib/config';
-import { VaultStatus, type VaultSnapshot, type VaultView } from '@/lib/heirloom';
+import { VaultStatus, formatSol, type VaultSnapshot, type VaultView } from '@/lib/heirloom';
 import {
   CIRCLE_FAUCET,
   fetchUsdc,
@@ -157,8 +157,11 @@ export function UsdcOwner(props: Props) {
   );
 }
 
-export function UsdcHeir(props: Props) {
-  const { me, ownerAddr, snap, view, pending, setPending, done } = props;
+/** Fee plus the rent of a new USDC account (0.00204 SOL), which the heir pays if they have none. */
+const USDC_CLAIM_NEEDS_LAMPORTS = 2_100_000n;
+
+export function UsdcHeir(props: Props & { balance?: bigint }) {
+  const { me, ownerAddr, snap, view, pending, setPending, done, balance } = props;
   const { state, reload } = useUsdc(ownerAddr, me.address);
   const idx = snap.data.heirs.findIndex((h) => h.key === me.address);
   if (idx < 0) return null;
@@ -213,6 +216,17 @@ export function UsdcHeir(props: Props) {
     <section className="sheet" data-usdc="heir">
       <h2>{heading}</h2>
       <p className="small">{line}</p>
+      {canClaim && balance != null && balance < USDC_CLAIM_NEEDS_LAMPORTS && !state.mine?.exists && (
+        <p className="notice" data-fee="usdc">
+          This wallet holds {formatSol(balance)} SOL. Claiming USDC needs about 0.0021 SOL for the network fee and a new USDC account. Claim
+          your SOL share first, or use “Add test SOL” in the top bar.
+        </p>
+      )}
+      {canClaim && balance != null && balance < 10_000n && state.mine?.exists && (
+        <p className="notice" data-fee="usdc">
+          This wallet holds {formatSol(balance)} SOL, too little to pay the network fee. Use “Add test SOL” in the top bar first.
+        </p>
+      )}
       {mine && pending ? (
         <Review
           tx={pending}

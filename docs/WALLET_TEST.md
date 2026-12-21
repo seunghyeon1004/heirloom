@@ -119,7 +119,7 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
   (`5CcxFh5mWDeS6bfhrNMfewdzX65nzFEE8C4sYw6dPRfm`) on devnet.
 - App URL used: https://heirloom-nine-gray.vercel.app (live). The run started on the build of merge
   `e9bdee6` and ended on `36003a6`; the two RPC fixes below were deployed during it.
-- Phantom version: not recorded.
+- Phantom version: 26.48.0.
 - Steps passed, each confirmed from the program's devnet transactions: create vault with a first
   deposit (5), SOL withdrawal (7), USDC deposit and withdrawal (U2, U3; 10 USDC each way, then a
   second 10 USDC deposit), Heir A and Heir B SOL claims (11, 12), both USDC claims (U4, 12; 6 and
@@ -128,8 +128,8 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
 - Not done in this run: the handoff guide (9), the wallet as heir and guardian (14 to 16), and the
   e-mail check-in (17 to 19; the relay is off on the live app). A separate check-in (8) was not
   signed; the USDC deposit restarted the timer instead.
-- Phantom warnings: none were reported by the tester. What Phantom's popups showed was not
-  written down.
+- Phantom's popups showed devnet (tester's report). No Phantom warning was reported; the exact
+  popup text was not written down.
 - Problems found:
   1. The public devnet endpoint answered HTTP 429 to the tester's connection, so reviews showed
      "would fail: Solana error #8100002" and one signed deposit was never sent. The vault timer
@@ -137,8 +137,8 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
      the run: the app repeats refused requests, then sends them through its own `/api/rpc`
      route, which tries two other keyless devnet endpoints when the public one refuses the
      server as well (commits `f89d6cc`, `3bf9483`, `36003a6`).
-  2. A heir with no SOL cannot pay the claim fee: the review said "InvalidAccountForFee". The
-     checklist already says to fund the heirs first; the app does not say so on the claim sheet.
-  3. The checklist calls the owner's close step "Review close with Claude", which only appears
-     once both heirs have claimed their SOL. Before that there is no close button for a vault
-     that heirs have started to claim.
+  2. A heir with no SOL cannot pay the claim fee: the review said "InvalidAccountForFee". Fixed
+     after the run: the claim sheets now say so and point to "Add test SOL".
+  3. The owner's close step only appears once both heirs have claimed their SOL, and nothing said
+     so. Fixed after the run: while heirs are claiming, the owner's panel says when the close
+     section will appear.
