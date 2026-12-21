@@ -1,10 +1,11 @@
 import 'server-only';
-import { createSolanaRpc, type Address } from '@solana/kit';
+import { type Address } from '@solana/kit';
+import { makeRpc } from '../rpc';
 import { fetchVault, viewVault, formatSol } from '../heirloom';
 import { RPC_URL } from '../config';
 import { chainNowWith } from './clock';
 
-const rpc = createSolanaRpc(process.env.RPC_URL ?? RPC_URL);
+const rpc = makeRpc(process.env.RPC_URL ?? RPC_URL);
 export const serverRpc = rpc;
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;

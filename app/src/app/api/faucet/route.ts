@@ -3,7 +3,6 @@ import {
   address,
   appendTransactionMessageInstructions,
   createKeyPairSignerFromBytes,
-  createSolanaRpc,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -16,6 +15,7 @@ import {
 import { getTransferSolInstruction } from '@solana-program/system';
 import { asAddress, bad, clientIp, rateLimit } from '@/lib/server/guard';
 import { RPC_URL } from '@/lib/config';
+import { makeRpc } from '@/lib/rpc';
 
 const DRIP = 300_000_000n; // 0.3 SOL
 const ONLY_IF_BELOW = 200_000_000n;
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   if (!rateLimit(`faucet:ip:${clientIp(req)}`, 8, 60 * 60_000) || !rateLimit(`faucet:to:${to}`, 3, 24 * 60 * 60_000)) {
     return bad('Faucet limit reached for now', 429);
   }
-  const rpc = createSolanaRpc(process.env.RPC_URL ?? RPC_URL);
+  const rpc = makeRpc(process.env.RPC_URL ?? RPC_URL);
   const { value: bal } = await rpc.getBalance(to).send();
   if (bal >= ONLY_IF_BELOW) return Response.json({ skipped: true, reason: 'already funded' });
   const faucet = await createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(secret)));

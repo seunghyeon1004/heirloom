@@ -3,7 +3,8 @@ import 'server-only';
 // (a JSON byte array of a small, devnet-only fee-payer key) is set; otherwise every relay route
 // answers 503. Nonces and limits are in memory: fine for one instance and local tests, not for
 // production on serverless (needs a shared KV, see docs/RELAY.md).
-import { createKeyPairFromBytes, createSolanaRpc, getAddressFromPublicKey } from '@solana/kit';
+import { createKeyPairFromBytes, getAddressFromPublicKey } from '@solana/kit';
+import { makeRpc } from '@/lib/rpc';
 import { RPC_URL } from '@/lib/config';
 import { createRelay, MemoryNonceStore, MemoryRateLimiter, type Relay } from '@/lib/relay/service';
 
@@ -17,7 +18,7 @@ export function getRelay(): Promise<Relay | null> {
     return createRelay({
       store: new MemoryNonceStore(),
       limiter: new MemoryRateLimiter(),
-      rpc: createSolanaRpc(process.env.RPC_URL ?? RPC_URL),
+      rpc: makeRpc(process.env.RPC_URL ?? RPC_URL),
       feePayer,
       feePayerAddress: await getAddressFromPublicKey(feePayer.publicKey),
     });

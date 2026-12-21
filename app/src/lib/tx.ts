@@ -7,7 +7,6 @@ import {
   signAndSendTransactionMessageWithSigners,
   appendTransactionMessageInstructions,
   compileTransaction,
-  createSolanaRpc,
   createTransactionMessage,
   getBase64EncodedWireTransaction,
   getSignatureFromTransaction,
@@ -22,8 +21,9 @@ import {
   fetchEncodedAccount,
 } from '@solana/kit';
 import { RPC_URL } from './config';
+import { makeRpc } from './rpc';
 
-export const rpc = createSolanaRpc(RPC_URL);
+export const rpc = makeRpc(RPC_URL);
 
 async function buildMessage(feePayer: TransactionSigner, ixs: Instruction[]) {
   const { value: latestBlockhash } = await rpc.getLatestBlockhash({ commitment: 'confirmed' }).send();
