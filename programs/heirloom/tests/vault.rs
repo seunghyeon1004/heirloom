@@ -35,6 +35,10 @@ fn vault_pda(owner: &Pubkey) -> Pubkey {
     Pubkey::find_program_address(&[VAULT_SEED, owner.as_ref()], &pid()).0
 }
 
+fn tvault_pda(vault: &Pubkey) -> Pubkey {
+    Pubkey::find_program_address(&[heirloom::TVAULT_SEED, vault.as_ref(), heirloom::USDC_MINT.as_ref()], &pid()).0
+}
+
 impl Env {
     fn new() -> Self {
         let mut svm = LiteSVM::new();
@@ -201,7 +205,15 @@ impl Env {
         Instruction::new_with_bytes(
             pid(),
             &heirloom::instruction::CloseSettled {}.data(),
-            heirloom::accounts::CloseSettled { vault: vault_pda(&self.owner.pubkey()), owner: *owner }
+            heirloom::accounts::CloseSettled {
+                vault: vault_pda(&self.owner.pubkey()),
+                owner: *owner,
+                token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+                vault_token: anchor_spl::associated_token::get_associated_token_address(
+                    &vault_pda(&self.owner.pubkey()),
+                    &heirloom::USDC_MINT,
+                ),
+            }
                 .to_account_metas(None),
         )
     }
@@ -219,7 +231,15 @@ impl Env {
         Instruction::new_with_bytes(
             pid(),
             &heirloom::instruction::Cancel {}.data(),
-            heirloom::accounts::Cancel { owner: *signer, vault: vault_pda(&self.owner.pubkey()) }
+            heirloom::accounts::Cancel {
+                owner: *signer,
+                vault: vault_pda(&self.owner.pubkey()),
+                token_vault: tvault_pda(&vault_pda(&self.owner.pubkey())),
+                vault_token: anchor_spl::associated_token::get_associated_token_address(
+                    &vault_pda(&self.owner.pubkey()),
+                    &heirloom::USDC_MINT,
+                ),
+            }
                 .to_account_metas(None),
         )
     }
@@ -1016,6 +1036,21 @@ fn close_settled_returns_rent_to_owner_only_when_settled() {
 /// Encode a vault exactly as the deployed (pre-change) program wrote it:
 /// discriminator + Borsh fields in declaration order, zero padded to 371 bytes.
 fn legacy_vault_bytes(owner: &Pubkey, heirs: &[Heir], last_heartbeat: i64, bump: u8) -> Vec<u8> {
+    legacy_vault_bytes_in(owner, heirs, last_heartbeat, bump, LegacyClaim::default())
+}
+
+/// Claim state of a legacy vault: status byte (0 Active, 1 Claiming), first-claim time,
+/// claimed bitmap, snapshot and total paid, as the deployed program stores them.
+#[derive(Default)]
+struct LegacyClaim {
+    status: u8,
+    paused_until: i64,
+    bitmap: u8,
+    snapshot: u64,
+    claimed_total: u64,
+}
+
+fn legacy_vault_bytes_in(owner: &Pubkey, heirs: &[Heir], last_heartbeat: i64, bump: u8, c: LegacyClaim) -> Vec<u8> {
     use anchor_lang::Discriminator;
     let mut d = Vec::new();
     d.extend_from_slice(Vault::DISCRIMINATOR);
@@ -1031,12 +1066,12 @@ fn legacy_vault_bytes(owner: &Pubkey, heirs: &[Heir], last_heartbeat: i64, bump:
     d.extend_from_slice(&GRACE.to_le_bytes()); // grace_period_secs
     d.extend_from_slice(&last_heartbeat.to_le_bytes()); // last_heartbeat
     d.extend_from_slice(&last_heartbeat.to_le_bytes()); // created_at
-    d.extend_from_slice(&0i64.to_le_bytes()); // paused_until
+    d.extend_from_slice(&c.paused_until.to_le_bytes()); // paused_until
     d.push(0); // pauses_used
-    d.push(0); // status: Active
-    d.push(0); // claimed_bitmap
-    d.extend_from_slice(&0u64.to_le_bytes()); // claim_snapshot
-    d.extend_from_slice(&0u64.to_le_bytes()); // claimed_total
+    d.push(c.status); // status
+    d.push(c.bitmap); // claimed_bitmap
+    d.extend_from_slice(&c.snapshot.to_le_bytes()); // claim_snapshot
+    d.extend_from_slice(&c.claimed_total.to_le_bytes()); // claimed_total
     d.extend_from_slice(&[0u8; 32]); // guide_hash
     d.push(bump);
     assert!(d.len() <= 371);
@@ -1085,6 +1120,50 @@ fn vaults_written_by_the_deployed_program_still_work() {
     assert_eq!(env.vault().status, VaultStatus::Settled);
     let ix = env.close_ix(&owner.pubkey());
     env.send(ix, &owner).unwrap();
+}
+
+/// A vault the deployed program left mid-Claiming (heir 0 claimed SOL at t0, no token ever
+/// involved) behaves exactly as on main: later SOL claims do not move the window, and the
+/// sweep opens one window after t0.
+#[test]
+fn a_deployed_vault_left_mid_claiming_keeps_its_sol_window() {
+    let mut env = Env::new();
+    let owner = env.owner.insecure_clone();
+    let hs: Vec<Keypair> = (0..3).map(|_| Keypair::new()).collect();
+    let heirs: Vec<Heir> = vec![
+        Heir { key: hs[0].pubkey(), share_bps: 5_000 },
+        Heir { key: hs[1].pubkey(), share_bps: 3_000 },
+        Heir { key: hs[2].pubkey(), share_bps: 2_000 },
+    ];
+    let (vault, bump) = Pubkey::find_program_address(&[VAULT_SEED, owner.pubkey().as_ref()], &pid());
+    let t0 = env.now();
+    let hb = t0 - INTERVAL - GRACE - 50;
+    let paid0 = SOL / 2;
+    let c = LegacyClaim { status: 1, paused_until: t0, bitmap: 1, snapshot: SOL, claimed_total: paid0 };
+    let data = legacy_vault_bytes_in(&owner.pubkey(), &heirs, hb, bump, c);
+    let rent = env.svm.minimum_balance_for_rent_exemption(371);
+    env.svm
+        .set_account(
+            vault,
+            solana_account::Account { lamports: rent + SOL - paid0, data, owner: pid(), executable: false, rent_epoch: 0 },
+        )
+        .unwrap();
+    let v = env.vault();
+    assert_eq!((v.status, v.claimed_bitmap, v.paused_until), (VaultStatus::Claiming, 1, t0));
+    // Heir 1 claims later; that is not the first SOL claim, so the window stays at t0.
+    env.advance(1_000);
+    let ix = env.claim_to_ix(&hs[1].pubkey(), &env.stranger.pubkey());
+    env.send_sponsored(ix, &hs[1], &env.stranger.insecure_clone()).unwrap();
+    assert_eq!(env.vault().paused_until, t0);
+    assert_eq!(env.vault().claimed_total, paid0 + SOL * 3 / 10);
+    let claimed = [hs[0].pubkey(), hs[1].pubkey()];
+    env.advance(YEAR - 1_000 - 1);
+    let ix = env.sweep_ix(&claimed);
+    expect_err(env.send(ix, &owner), "ClaimWindowOpen");
+    env.advance(1);
+    let ix = env.sweep_ix(&claimed);
+    env.send(ix, &owner).unwrap();
+    assert_eq!(env.vault().status, VaultStatus::Settled);
 }
 
 // ---------- account-constraint negative tests (every instruction) ----------

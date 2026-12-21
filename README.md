@@ -107,7 +107,7 @@ stateDiagram-v2
 Requirements: Rust (the toolchain is pinned in `rust-toolchain.toml`), Solana CLI 4.x, Anchor CLI 1.2.1, Node 20.18+ and Surfpool 1.5.
 
 ```bash
-# program + 39 LiteSVM tests + the property-based fuzz test (256 random sequences)
+# program + 40 LiteSVM tests + 27 USDC tests + the property-based fuzz test (256 random sequences)
 NO_DNA=1 anchor test --skip-deploy   # Anchor.toml targets devnet; --skip-deploy keeps tests local
 
 # longer fuzz run (release build is about 8x faster)
@@ -123,8 +123,27 @@ solana-verify get-program-hash -u devnet 2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiW
 # full scenario on devnet with a funded throwaway key: create, deposit, wait 60 s, claim with recipient, close
 cd app && npx tsx scripts/devnet-scenario.mts <payer.json>
 
-# end-to-end test through the generated Kit client on an embedded Surfpool surfnet
+# end-to-end test through the generated Kit client on an embedded Surfpool surfnet,
+# plus the e-mail check-in relay's abuse tests (docs/RELAY.md) and the app's USDC helpers
+# (deposit, withdraw, a two-heir split, a pending amount collected later, close-out with dust)
 cd app && npm install && npm run test:surfpool
+
+# the real-wallet path: next dev + Playwright's bundled Chromium + a Wallet Standard test wallet,
+# signing every instruction the app exposes (owner, heir and guardian roles, USDC included) and the relayed
+# check-in on a surfnet; USDC_SHOTS_DIR=<dir> also saves the USDC sheets (docs/screenshots/usdc-*.png)
+npm run test:wallet
+
+# local fallback for the Phantom checklist (docs/WALLET_TEST.md; a preview link comes first):
+# the app on http://127.0.0.1:3000 against devnet, relay on, with a throwaway relay fee payer
+# in app/.phantom-check/ (only its address is printed)
+npm run phantom-check
+
+# cross-version check: main and branch clients' cancel and close_settled against the binary
+# deployed on devnet today (read with getAccountInfo, nothing sent) and the branch binary
+npm run compat:deployed
+
+# type check including tests and scripts, plus lint on them
+npm run typecheck
 
 # regenerate the TypeScript client after changing the program
 anchor build && (cd app && npm run codegen)
@@ -145,19 +164,22 @@ solana program deploy target/deploy/heirloom.so --program-id .keys/program-keypa
 
 Test coverage (`programs/heirloom/tests/vault.rs`): config storage; bad shares, zero share, duplicate heir, owner as heir, too many heirs, interval and grace bounds, re-initialisation; withdraw limits and rent floor; non-owner withdraw and deposit; heartbeat by the owner and relay vs. strangers; the relay cannot withdraw, update or cancel; the exact unlock boundary (t-1 fails, t succeeds); the 60/40 split with odd lamports, double claim, non-heir and settled; owner and guardian powers ending after the first claim; owner activity reviving an expired but unclaimed vault; stray lamports going to the last heir; guardian pause bounds, count and inability to move funds; heartbeat clearing pauses; update validation; guide hash owner-only; cancel refund and re-create; a fake vault owned by another program; five heirs claiming in any order with an exact total; a 1 bps heir with an empty wallet claiming through a funded recipient (first and last claimer); recipient rules (not the vault, not a program, heir must sign); the claim deadline (t-1 refused, t allowed, counted from the first claim), sweep account-list checks (missing, reordered, unclaimed, stranger, read-only), the pro-rata sweep, sweep payouts that do not depend on a co-heir's wallet balance, a sweep that settles even when no claimed heir can receive; off-curve (PDA) heir keys rejected; `close_settled` only when settled, rent to the owner only, then re-create; a vault written byte-for-byte in the deployed 371-byte layout running heartbeat, claims, sweep and close on the new program; the vault PDA as heir; for every instruction, a vault owned by another program, at a non-PDA address, with a wrong discriminator or read-only, and a missing or wrong signer; a fake system program, unknown and truncated instruction data; compute units per instruction (all under 15,000 CU, measured in `docs/SECURITY_REVIEW.md`).
 
+USDC tests (`programs/heirloom/tests/token.rs`, branch `grant-scope`, not deployed): the token vault and its ATA created on deposit, which counts as a check-in; only the allowlisted mint and the classic Token program; strangers and foreign token accounts refused; no token claim before the unlock; a token-first claim freezing SOL exactly like a SOL-first claim; every owner and guardian power gone after a token claim; the 60/40 token split with dust and late tokens to the last heir; recipient rules (frozen ATA, wrong mint, the vault's ATA, heir signature); `cancel` and `close_settled` refused while the token vault exists; closing by the owner while active and by anyone once settled; the token sweep (deadline, account list, one run only); the audit regressions (eight of them failed on the program before the fixes): nobody claims tokens, so the sweep is refused and the tokens stay claimable; heirs claim only tokens, so the SOL sweep is refused and the SOL stays claimable; USDC sent straight to the vault's ATA is claimable by heirs, and `cancel` and `close_settled` refuse while the ATA holds tokens; a payee the sweep cannot pay (frozen ATA or no ATA) keeps the amount and pulls it later; anyone closes an empty token vault once claims have started; dust cannot block `cancel`; a partly claimed token vault cannot be closed and reopened; a late token record gets its own claim window; after token-only claims the SOL window counts from the first SOL claim, so the first SOL claimer cannot sweep a co-heir's SOL at once (F8), while a vault the deployed program left mid-Claiming keeps its window; fake and forged token vault and token accounts; account sizes (Vault 371 bytes, unchanged; TokenVault 140); compute units (the token instructions use more than the SOL ones: up to 39,881 CU for a first deposit that creates the token accounts).
+
 Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vault (1 to 5 heirs with lopsided shares, some heirs with empty wallets, tiny to large pots) and up to 60 random instructions from every entry point, including stray transfers and big clock jumps. A reference model checks the invariants listed in `docs/SECURITY_REVIEW.md` after every step, and on a copy of the chain it checks that every heir can still claim and that the vault can still settle if only one heir ever shows up. Five injected bugs (see the review) were each caught. Two one-hour release runs (340,000 cases, 10.2 million steps) found no invariant break.
 
 ## Honest limitations
 
 - Devnet prototype, with no audit. Do not use it with real funds.
 - Liveness is a heuristic. A missed check-in does not prove death, and the grace period, guardian pause and owner's power to revive (any owner action before the first claim) exist to limit false unlocks. The flip side is that an owner who can still sign can always stop the inheritance before the first claim.
-- Native SOL only. SPL tokens (for example USDC) are not supported yet.
+- The e-mail check-in relay (fee payer only, `docs/RELAY.md`) is built and tested on branch `grant-scope`, but it is off: it needs a mail API account, a funded devnet fee-payer key and a shared KV store, none of which exist yet.
+- The deployed program holds native SOL only. USDC (one allowlisted mint, devnet USDC, classic SPL Token) is built and tested on branch `grant-scope` but not deployed, and the app's USDC screens (owner deposit and withdraw, heir claim and collect, close-out) switch on only when the program they talk to has the token instructions; against today's devnet program they say "USDC arrives with the next program upgrade". Circle's freeze authority over USDC is an accepted risk: see `docs/USDC_DECISION.md`. The token code had internal AI-assisted review only (12/18: no Critical or High; the Medium and Low findings are fixed with regression tests; including F8 on the SOL side).  The independent audit did not cover it, and there is no paid human audit.
 - One vault per owner (the PDA is keyed by the owner). A settled vault can be closed with `close_settled` to return its rent and free the PDA.
 - `MIN_INTERVAL_SECS = 60` and a zero grace period are allowed so the demo can unlock in a minute. That is a mainnet blocker: a production build needs a floor of days (for example 7 days interval, non-zero grace).
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.
 - Clock: unlock and deadline use the validator clock (`Clock::unix_timestamp`), which can drift by seconds to minutes. All windows are long enough for that not to matter, except the 60-second demo interval.
 - The `heartbeat_authority` key can keep the vault alive forever if it keeps signing. Do not hand it to an automated service you do not control.
-- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect and act as the owner ("Use my wallet"). That path is implemented, but it was not tested with a real extension: the test browser had none installed.
+- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect ("Use my wallet") and sign as the owner of its own vault, or as heir or guardian of another. An automated test drives that path with a Wallet Standard test wallet in Playwright's bundled Chromium, both for wallets that sign and for wallets that only sign and send. A run with the real Phantom extension is a manual checklist (`docs/WALLET_TEST.md`) and has not been recorded yet.
 - The handoff guide text is stored only in the browser in this prototype. The chain holds only its SHA-256. A production version would encrypt it to the heirs, store it off-chain, and release it after a claim.
 - The check-in is in-app chat. It does not send email or Telegram reminders yet, and there is no scheduled relay. The `heartbeat_authority` relay key is supported and tested on-chain, but the hosted relay is not wired up.
 - Rate limiting on the API routes is in-memory per server instance (best effort).

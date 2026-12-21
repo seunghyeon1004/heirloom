@@ -6,7 +6,7 @@
  * @see https://github.com/codama-idl/codama
  */
 
-import type { ReadonlyUint8Array } from '@solana/kit';
+import { address, type Address, type HasAddress, type ReadonlyUint8Array } from '@solana/kit';
 
 export const CLAIM_WINDOW_SECS: bigint = 31536000n;
 
@@ -23,5 +23,9 @@ export const MAX_PAUSE_SECS: bigint = 2592000n;
 export const MIN_INTERVAL_SECS: bigint = 60n;
 
 export const TOTAL_BPS: number = 10000;
+
+export const TVAULT_SEED: ReadonlyUint8Array = new Uint8Array([116, 118, 97, 117, 108, 116]);
+
+export const USDC_MINT: Address = address("4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU");
 
 export const VAULT_SEED: ReadonlyUint8Array = new Uint8Array([118, 97, 117, 108, 116]);

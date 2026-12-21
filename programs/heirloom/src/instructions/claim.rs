@@ -32,14 +32,11 @@ pub fn handle_claim(ctx: Context<Claim>) -> Result<()> {
     let idx = vault.heir_index(&heir_key).ok_or(HeirloomError::NotHeir)?;
     let bit = 1u8 << idx;
     require!(vault.claimed_bitmap & bit == 0, HeirloomError::AlreadyClaimed);
-    require!(now >= vault.unlock_at()?, HeirloomError::StillLocked);
-
-    if vault.status == VaultStatus::Active {
-        // First claim freezes the pot so every heir's share is computed on the same base.
-        vault.status = VaultStatus::Claiming;
-        vault.claim_snapshot = available;
-        // Record when claiming started; the claim deadline counts from here.
-        // `now >= unlock_at()` was checked above, so unlock_at() becomes `now`.
+    begin_claiming(vault, available, now)?;
+    if vault.claimed_bitmap == 0 {
+        // First SOL claim: the SOL claim window counts from now, so co-heirs always get a full
+        // window after it, even if a token claim started the claiming long before (F8). When SOL
+        // is claimed first (always, on vaults without tokens) begin_claiming already set it to now.
         vault.paused_until = now;
     }
 
@@ -83,5 +80,20 @@ pub fn handle_claim(ctx: Context<Claim>) -> Result<()> {
         settled,
         recipient: ctx.accounts.recipient.key(),
     });
+    Ok(())
+}
+
+/// Checks the unlock and, on the first claim of ANY asset (SOL or a token), moves the vault
+/// to Claiming: the SOL pot is frozen so every SOL share is computed on the same base, and the
+/// first-claim time is recorded (the claim deadline counts from it). From here on, owner and
+/// guardian powers are gone for every asset at once.
+pub fn begin_claiming(vault: &mut Vault, sol_available: u64, now: i64) -> Result<()> {
+    require!(now >= vault.unlock_at()?, HeirloomError::StillLocked);
+    if vault.status == VaultStatus::Active {
+        vault.status = VaultStatus::Claiming;
+        vault.claim_snapshot = sol_available;
+        // `now >= unlock_at()` was checked above, so unlock_at() becomes `now`.
+        vault.paused_until = now;
+    }
     Ok(())
 }

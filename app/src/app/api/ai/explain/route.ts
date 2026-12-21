@@ -7,7 +7,7 @@ import { formatSol } from '@/lib/heirloom';
 // 8-byte discriminator + Vault::INIT_SPACE (5 heirs max).
 const VAULT_ACCOUNT_BYTES = 371;
 
-const ACTIONS = ['initialize', 'deposit', 'withdraw', 'heartbeat', 'claim', 'guardian_pause', 'cancel', 'set_guide_hash', 'close_settled'] as const;
+const ACTIONS = ['initialize', 'deposit', 'withdraw', 'heartbeat', 'claim', 'guardian_pause', 'cancel', 'set_guide_hash', 'close_settled', 'token_deposit', 'token_withdraw', 'token_claim'] as const;
 type Action = (typeof ACTIONS)[number];
 
 export async function POST(req: Request) {
@@ -56,12 +56,26 @@ export async function POST(req: Request) {
             : 'not listed on this vault',
     network_fee: 'about 0.000005 SOL, paid by the signer',
     // Every owner-signed Heirloom instruction counts as proof of life and restarts the timer.
-    restarts_checkin_timer: ['initialize', 'deposit', 'withdraw', 'heartbeat', 'set_guide_hash'].includes(action),
-    moves_funds: ['initialize', 'deposit', 'withdraw', 'claim', 'cancel', 'close_settled'].includes(action),
+    restarts_checkin_timer: ['initialize', 'deposit', 'withdraw', 'heartbeat', 'set_guide_hash', 'token_deposit', 'token_withdraw'].includes(action),
+    moves_funds: ['initialize', 'deposit', 'withdraw', 'claim', 'cancel', 'close_settled', 'token_deposit', 'token_withdraw', 'token_claim'].includes(action),
     simulation: sim,
   };
   if (action === 'deposit' || action === 'withdraw') tx.amount_sol = formatSol(amount);
   if (action === 'guardian_pause') tx.pause_length = dur(pauseSecs);
+  if (action.startsWith('token_')) {
+    const units = (() => {
+      try {
+        const v = BigInt(String(body?.amountUsdcUnits ?? '0'));
+        return v >= 0n && v < 10n ** 18n ? v : 0n;
+      } catch {
+        return 0n;
+      }
+    })();
+    tx.asset = 'devnet USDC (6 decimals, no real value); the issuer, Circle, can freeze USDC accounts';
+    tx.amount_usdc = `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, '0')}`;
+    if (action === 'token_claim')
+      tx.effect = 'pays the heir USDC by the same shares as SOL (or an amount a sweep kept for this heir); the heir pays the fee and any USDC account rent; USDC arriving after the first USDC claim goes to the last heir who claims';
+  }
   if (action === 'close_settled') {
     tx.effect = 'closes a Settled vault (every heir already paid); its rent deposit, plus anything sent to it after settlement, goes back to the owner; the owner can create a new vault afterwards';
     tx.amount_sol = formatSol(amount);

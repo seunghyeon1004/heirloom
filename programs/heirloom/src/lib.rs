@@ -6,6 +6,9 @@
 //! pause is active), each heir can claim their share exactly once. A year
 //! after the first claim, shares nobody claimed can be swept to the heirs who
 //! did, and a settled vault can be closed to return its rent to the owner.
+//!
+//! The vault can also hold one allowlisted token (devnet USDC) next to SOL, with the same
+//! heirs, shares, unlock and deadline; see `instructions::tokens`.
 
 pub mod constants;
 pub mod error;
@@ -94,5 +97,25 @@ pub mod heirloom {
 
     pub fn close_settled(ctx: Context<CloseSettled>) -> Result<()> {
         instructions::close_settled::handle_close_settled(ctx)
+    }
+
+    pub fn token_deposit(ctx: Context<TokenDeposit>, amount: u64) -> Result<()> {
+        instructions::tokens::handle_token_deposit(ctx, amount)
+    }
+
+    pub fn token_withdraw(ctx: Context<TokenWithdraw>, amount: u64) -> Result<()> {
+        instructions::tokens::handle_token_withdraw(ctx, amount)
+    }
+
+    pub fn token_claim(ctx: Context<TokenClaim>) -> Result<()> {
+        instructions::tokens::handle_token_claim(ctx)
+    }
+
+    pub fn token_sweep_unclaimed<'info>(ctx: Context<'info, TokenSweepUnclaimed<'info>>) -> Result<()> {
+        instructions::tokens::handle_token_sweep_unclaimed(ctx)
+    }
+
+    pub fn close_token_vault(ctx: Context<CloseTokenVault>) -> Result<()> {
+        instructions::tokens::handle_close_token_vault(ctx)
     }
 }

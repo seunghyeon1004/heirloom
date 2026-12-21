@@ -3,7 +3,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { address, createClient, fetchEncodedAccount, generateKeyPairSigner, lamports, type Instruction } from '@solana/kit';
+import { address, createClient, fetchEncodedAccount, generateKeyPairSigner, getAddressEncoder, getProgramDerivedAddress, lamports, type Instruction } from '@solana/kit';
 import { surfpool } from '@solana/surfpool/kit';
 import {
   HEIRLOOM_PROGRAM_ADDRESS,
@@ -16,6 +16,11 @@ import {
   ixCloseSettled,
   ixGuardianPause,
   ixSweepUnclaimed,
+  ixCancel,
+  ixsCancel,
+  vaultAddress,
+  vaultUsdcAccount,
+  USDC_MINT,
   VaultStatus,
 } from '../src/lib/heirloom';
 
@@ -136,4 +141,52 @@ test('a lost heir key: after the claim deadline the rest is swept to the heir wh
   assert.equal(a1 - a0, lamports(300_000_000n));
   v = (await fetchVault(client.rpc, owner.address))!;
   assert.equal(v.data.status, VaultStatus.Settled);
+});
+
+test('the Cancel button still works when a stranger sent USDC dust to the vault', async () => {
+  const owner = await generateKeyPairSigner();
+  const heir = await generateKeyPairSigner();
+  client.surfnet.fundSol(owner.address, 5 * SOL);
+  await send([
+    await ixInitialize({ owner, heirs: [{ key: heir.address, shareBps: 10000 }], intervalSecs: 90, graceSecs: 30 }),
+    await ixDeposit(owner, BigInt(SOL)),
+  ]);
+  const vault = await vaultAddress(owner.address);
+  // No token side at all: the button sends cancel alone.
+  assert.equal((await ixsCancel(client.rpc, owner)).length, 1);
+  // The embedded surfnet is offline: put a devnet-USDC-shaped mint in place (classic SPL Token,
+  // 6 decimals, supply 1, no mint authority, a freeze authority set).
+  const freeze = await generateKeyPairSigner();
+  const mint = new Uint8Array(82);
+  const dv = new DataView(mint.buffer);
+  dv.setBigUint64(36, 1n, true); // supply
+  mint[44] = 6; // decimals
+  mint[45] = 1; // is_initialized
+  dv.setUint32(46, 1, true); // freeze_authority: Some
+  mint.set(getAddressEncoder().encode(freeze.address), 50);
+  client.surfnet.setAccount(USDC_MINT, 1_461_600, mint, 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+  // One micro-USDC from a third party creates the vault's USDC account.
+  client.surfnet.fundToken(vault, USDC_MINT, 1);
+  const ata = await fetchEncodedAccount(client.rpc, await vaultUsdcAccount(vault));
+  assert.ok(ata.exists, 'dust created the vault USDC account');
+  // cancel alone is refused: error 6029 TokenBalanceInVault (logs are in the error's cause chain).
+  await assert.rejects(send([await ixCancel(owner)]), (e: unknown) => {
+    let text = '';
+    for (let c: unknown = e; c; c = (c as { cause?: unknown }).cause) text += JSON.stringify((c as { context?: unknown }).context ?? {}, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+    return /TokenBalanceInVault/.test(text) || (console.error(text.slice(0, 2000)), false);
+  });
+  const ixs = await ixsCancel(client.rpc, owner);
+  assert.equal(ixs.length, 2, 'close_token_vault is prepended');
+  await send(ixs);
+  assert.equal((await fetchEncodedAccount(client.rpc, vault)).exists, false, 'vault closed');
+  assert.equal((await fetchEncodedAccount(client.rpc, await vaultUsdcAccount(vault))).exists, false, 'vault USDC account closed');
+  // The dust went to the owner's USDC account (created by close_token_vault, paid by the owner).
+  const enc = getAddressEncoder();
+  const [ownerAta] = await getProgramDerivedAddress({
+    programAddress: address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'),
+    seeds: [enc.encode(owner.address), enc.encode(address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')), enc.encode(USDC_MINT)],
+  });
+  const o = await fetchEncodedAccount(client.rpc, ownerAta);
+  assert.ok(o.exists);
+  assert.equal(new DataView(o.data.buffer, o.data.byteOffset).getBigUint64(64, true), 1n);
 });

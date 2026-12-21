@@ -52,4 +52,16 @@ pub enum HeirloomError {
     WrongHeirAccounts,
     #[msg("Vault is not settled yet")]
     VaultNotSettled,
+    #[msg("Only the allowlisted USDC mint is accepted")]
+    MintNotAllowed,
+    #[msg("Close the token vault first: it still exists")]
+    TokenVaultOpen,
+    #[msg("The token vault can only be closed by the owner while active, by anyone once settled, or by anyone when it is empty and claims have started")]
+    TokenVaultNotSettled,
+    #[msg("Nobody has claimed this asset yet: it stays claimable by the heirs and cannot be swept")]
+    NoClaimsYet,
+    #[msg("The vault's USDC account still holds tokens: close the token vault first")]
+    TokenBalanceInVault,
+    #[msg("The unclaimed tokens were already swept; a payee the sweep could not pay claims their amount with token_claim")]
+    AlreadySwept,
 }

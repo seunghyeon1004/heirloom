@@ -26,6 +26,9 @@ pub fn handle_sweep_unclaimed<'info>(ctx: Context<'info, SweepUnclaimed<'info>>)
     let available = withdrawable(&ctx.accounts.vault.to_account_info())?;
     let vault = &mut ctx.accounts.vault;
     require!(now >= claim_deadline(vault)?, HeirloomError::ClaimWindowOpen);
+    // With no SOL claim at all (heirs claimed only tokens) there is nobody to sweep to, and
+    // settling would hand the SOL to the owner on close. It stays claimable instead.
+    require!(vault.claimed_bitmap != 0, HeirloomError::NoClaimsYet);
 
     // Claimed heirs, in order, must match the remaining accounts one for one.
     let claimed: Vec<usize> = (0..vault.heirs.len())

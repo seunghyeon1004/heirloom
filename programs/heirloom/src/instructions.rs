@@ -6,6 +6,7 @@ pub mod heartbeat;
 pub mod initialize;
 pub mod owner_actions;
 pub mod sweep_unclaimed;
+pub mod tokens;
 
 pub use claim::*;
 pub use close_settled::*;
@@ -15,3 +16,4 @@ pub use heartbeat::*;
 pub use initialize::*;
 pub use owner_actions::*;
 pub use sweep_unclaimed::*;
+pub use tokens::*;

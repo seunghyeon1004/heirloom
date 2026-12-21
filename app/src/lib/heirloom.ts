@@ -3,7 +3,10 @@ import {
   AccountRole,
   type Address,
   type TransactionSigner,
+  address,
   fetchEncodedAccount,
+  getAddressEncoder,
+  getProgramDerivedAddress,
   some,
   none,
   type Rpc,
@@ -15,7 +18,7 @@ import {
   decodeVault,
   findVaultPda,
   getClaimInstruction,
-  getCloseSettledInstruction,
+  getCloseSettledInstructionAsync,
   getSweepUnclaimedInstruction,
   getDepositInstructionAsync,
   getGuardianPauseInstruction,
@@ -23,11 +26,27 @@ import {
   getInitializeInstructionAsync,
   getWithdrawInstructionAsync,
   getCancelInstructionAsync,
+  getCloseTokenVaultInstructionAsync,
+  findCloseTokenVaultTokenVaultPda,
   getSetGuideHashInstructionAsync,
+  USDC_MINT,
   type Vault,
 } from '../generated';
 
-export { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus };
+const TOKEN_PROGRAM = address('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
+const ATA_PROGRAM = address('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL');
+
+/** The vault's associated token account for the allowlisted USDC mint (it may not exist). */
+export async function vaultUsdcAccount(vault: Address): Promise<Address> {
+  const enc = getAddressEncoder();
+  const [ata] = await getProgramDerivedAddress({
+    programAddress: ATA_PROGRAM,
+    seeds: [enc.encode(vault), enc.encode(TOKEN_PROGRAM), enc.encode(USDC_MINT)],
+  });
+  return ata;
+}
+
+export { HEIRLOOM_PROGRAM_ADDRESS, VaultStatus, USDC_MINT };
 export type { Vault };
 
 export async function vaultAddress(owner: Address): Promise<Address> {
@@ -128,7 +147,24 @@ export async function ixWithdraw(owner: TransactionSigner, lamports: bigint) {
 }
 
 export async function ixCancel(owner: TransactionSigner) {
-  return getCancelInstructionAsync({ owner });
+  const vault = await vaultAddress(owner.address);
+  return getCancelInstructionAsync({ owner, vault, vaultToken: await vaultUsdcAccount(vault) });
+}
+
+/**
+ * What the Cancel button sends. `cancel` refuses while a token vault record exists or the
+ * vault's USDC account holds tokens (anyone can send USDC there), so when either account
+ * exists the owner first runs `close_token_vault` in the same transaction: it moves any USDC
+ * to the owner's USDC account (created if needed) and closes both token accounts.
+ */
+export async function ixsCancel(rpc: Rpc<GetAccountInfoApi>, owner: TransactionSigner) {
+  const vault = await vaultAddress(owner.address);
+  const vaultToken = await vaultUsdcAccount(vault);
+  const [tokenVault] = await findCloseTokenVaultTokenVaultPda({ vault, mint: USDC_MINT });
+  const [record, ata] = await Promise.all([fetchEncodedAccount(rpc, tokenVault), fetchEncodedAccount(rpc, vaultToken)]);
+  const cancel = await getCancelInstructionAsync({ owner, vault, vaultToken });
+  if (!record.exists && !ata.exists) return [cancel];
+  return [await getCloseTokenVaultInstructionAsync({ caller: owner, vault, owner: owner.address, tokenVault, vaultToken }), cancel];
 }
 
 export async function ixSetGuideHash(owner: TransactionSigner, hash: Uint8Array) {
@@ -158,9 +194,13 @@ export async function ixSweepUnclaimed(owner: Address, claimedHeirs: Address[]) 
   };
 }
 
-/** Permissionless: close a settled vault and return its rent to the owner. */
+/**
+ * Permissionless: close a settled vault and return its rent to the owner. The program also
+ * takes the vault's token-vault PDA (derived by the client) and refuses while it still exists.
+ */
 export async function ixCloseSettled(owner: Address) {
-  return getCloseSettledInstruction({ vault: await vaultAddress(owner), owner });
+  const vault = await vaultAddress(owner);
+  return getCloseSettledInstructionAsync({ vault, owner, vaultToken: await vaultUsdcAccount(vault) });
 }
 
 export async function ixGuardianPause(guardian: TransactionSigner, owner: Address, secs: number) {

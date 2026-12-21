@@ -16,14 +16,15 @@ import {
   ixHeartbeat,
   ixClaim,
   ixGuardianPause,
-  ixCancel,
+  ixsCancel,
   ixSetGuideHash,
-  ixCloseSettled,
   type VaultSnapshot,
   type VaultView,
   LAMPORTS_PER_SOL,
 } from '@/lib/heirloom';
 import { Review, type PendingTx } from './Review';
+import { UsdcHeir, UsdcOwner } from './Usdc';
+import { closeOut, type CloseOut } from '@/lib/usdc';
 import { walletClient } from '@/lib/wallet';
 import { useConnectedWallet } from '@solana/kit-plugin-wallet/react';
 import { WalletConnect } from './WalletConnect';
@@ -104,14 +105,17 @@ export default function HeirloomApp() {
   }, []);
 
   const me: TransactionSigner | null | undefined = who === 'wallet' ? walletSigner : personas?.[who];
-  const isOwnerRole = who === 'owner' || who === 'wallet';
+  const walletAddr = walletSigner?.address ?? null;
+  // "My wallet" acts on the wallet's own vault by default; with an owner address typed in it
+  // acts as heir or guardian of that vault instead, so a real wallet can sign every instruction.
   const ownerAddr: Address | null = useMemo(() => {
     if (!personas) return null;
     if (who === 'owner') return personas.owner.address;
-    if (who === 'wallet') return walletSigner?.address ?? null;
     if (ownerInput && isAddress(ownerInput)) return ownerInput as Address;
+    if (who === 'wallet') return walletAddr;
     return personas.owner.address;
-  }, [personas, who, ownerInput, walletSigner]);
+  }, [personas, who, ownerInput, walletAddr]);
+  const isOwnerRole = who === 'owner' || (who === 'wallet' && !!walletAddr && ownerAddr === walletAddr);
 
   const refresh = useCallback(async () => {
     if (!ownerAddr || !personas) return;
@@ -209,7 +213,7 @@ export default function HeirloomApp() {
               </button>
             ))}
             {walletSigner && (
-              <button aria-pressed={who === 'wallet'} onClick={() => { setWho('wallet'); setPending(null); }} title="Your own wallet, acting as owner">
+              <button aria-pressed={who === 'wallet'} onClick={() => { setWho('wallet'); setPending(null); }} title="Your own wallet: owner of its own vault, or heir or guardian of another">
                 My wallet
               </button>
             )}
@@ -229,7 +233,7 @@ export default function HeirloomApp() {
 
       <main className="main">
         <div className="stack">
-          <Deed view={view} snap={data?.snap ?? null} loading={!data} error={loadErr} personas={personas} ownerAddr={ownerAddr} now={now} />
+          <Deed view={view} snap={data?.snap ?? null} loading={!data} error={loadErr} personas={personas} walletAddr={walletAddr} ownerAddr={ownerAddr} now={now} />
           <section className="sheet">
             <div className="sheet-head">
               <h2>On-chain activity</h2>
@@ -260,32 +264,62 @@ export default function HeirloomApp() {
         </div>
 
         <div className="stack">
-          {!isOwnerRole && (
+          {who !== 'owner' && (
             <section className="sheet">
               <label className="field">
                 Vault owner address
                 <input
                   className="mono"
                   value={ownerInput}
-                  placeholder={personas.owner.address}
-                  onChange={(e) => setOwnerInput(e.target.value.trim())}
+                  placeholder={who === 'wallet' && walletAddr ? walletAddr : personas.owner.address}
+                  onChange={(e) => {
+                    setOwnerInput(e.target.value.trim());
+                    setPending(null);
+                  }}
                   aria-invalid={ownerInput !== '' && !isAddress(ownerInput)}
                 />
               </label>
               <p className="muted small" style={{ marginTop: 8 }}>
-                Defaults to the demo Owner in this browser.
+                {who === 'wallet'
+                  ? 'Empty: your wallet\'s own vault. Paste another owner to act as their heir or guardian.'
+                  : 'Defaults to the demo Owner in this browser.'}
               </p>
+              {walletAddr && (
+                <div className="row">
+                  <button className="btn-quiet btn" onClick={() => { setOwnerInput(walletAddr); setPending(null); }}>
+                    My wallet&apos;s vault
+                  </button>
+                  <button className="btn-quiet btn" onClick={() => { setOwnerInput(personas.owner.address); setPending(null); }}>
+                    Demo Owner&apos;s vault
+                  </button>
+                </div>
+              )}
             </section>
           )}
           {isOwnerRole && (
-            <OwnerPanel me={me} personas={personas} snap={data?.snap ?? null} view={view} loading={!data} pending={pending} setPending={setPending} done={done} balance={myBal} />
+            <OwnerPanel me={me} personas={personas} walletAddr={walletAddr} snap={data?.snap ?? null} view={view} loading={!data} pending={pending} setPending={setPending} done={done} balance={myBal} />
           )}
-          {(who === 'heirA' || who === 'heirB') && ownerAddr && (
-            <HeirPanel me={me} ownerAddr={ownerAddr} snap={data?.snap ?? null} view={view} pending={pending} setPending={setPending} done={done} />
-          )}
-          {who === 'guardian' && ownerAddr && (
-            <GuardianPanel me={me} ownerAddr={ownerAddr} snap={data?.snap ?? null} view={view} pending={pending} setPending={setPending} done={done} />
-          )}
+          {!isOwnerRole && ownerAddr && (() => {
+            const snap = data?.snap ?? null;
+            const heirHere = !!snap && snap.data.heirs.some((h) => h.key === me.address);
+            const guardHere = !!snap && snap.data.guardian.__option === 'Some' && snap.data.guardian.value === me.address;
+            const asHeir = who === 'heirA' || who === 'heirB' || (who === 'wallet' && heirHere);
+            const asGuardian = who === 'guardian' || (who === 'wallet' && guardHere);
+            return (
+              <>
+                {asHeir && <HeirPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />}
+                {asGuardian && <GuardianPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />}
+                {who === 'wallet' && !asHeir && !asGuardian && (
+                  <section className="sheet">
+                    <h2>{snap ? 'Your wallet has no role here' : 'No vault at this address'}</h2>
+                    <p className="small muted">
+                      {snap ? 'This vault does not name your wallet as an heir or as the guardian.' : 'This owner has no Heirloom vault.'}
+                    </p>
+                  </section>
+                )}
+              </>
+            );
+          })()}
           <section className="sheet">
             <h3>How this demo works</h3>
             <p className="small">
@@ -338,10 +372,12 @@ function Deed({
   loading,
   error,
   personas,
+  walletAddr,
   ownerAddr,
   now,
 }: {
   now: number;
+  walletAddr: Address | null;
   view: VaultView | null;
   snap: VaultSnapshot | null;
   loading: boolean;
@@ -349,7 +385,7 @@ function Deed({
   personas: Personas;
   ownerAddr: Address | null;
 }) {
-  const name = (a: string) => PERSONAS.find((p) => personas[p.id].address === a)?.label ?? short(a);
+  const name = (a: string) => (a === walletAddr ? 'My wallet' : PERSONAS.find((p) => personas[p.id].address === a)?.label ?? short(a));
   if (loading) {
     return (
       <section className="sheet deed" aria-busy="true">
@@ -498,7 +534,7 @@ type PanelProps = {
   done: (text: string) => (sig: string) => void;
 };
 
-function OwnerPanel(props: PanelProps & { personas: Personas; loading: boolean; balance?: bigint }) {
+function OwnerPanel(props: PanelProps & { personas: Personas; walletAddr: Address | null; loading: boolean; balance?: bigint }) {
   const { snap, view, loading } = props;
   if (loading) return <section className="sheet"><div className="skeleton" style={{ height: '8rem' }} /></section>;
   if (!snap || !view) return <SetupForm {...props} />;
@@ -506,6 +542,7 @@ function OwnerPanel(props: PanelProps & { personas: Personas; loading: boolean; 
     <>
       <CheckIn {...props} snap={snap} view={view} />
       <Funds {...props} snap={snap} view={view} />
+      <UsdcOwner {...props} ownerAddr={snap.data.owner} snap={snap} view={view} />
       <GuideComposer {...props} snap={snap} />
       {view.phase === 'claiming' && (
         <p className="notice">Heirs have started claiming, so the owner can no longer change or withdraw from this vault.</p>
@@ -518,26 +555,47 @@ function OwnerPanel(props: PanelProps & { personas: Personas; loading: boolean; 
 function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { snap: VaultSnapshot }) {
   const mine = pending?.explain.action === 'close_settled';
   const owner = snap.data.owner;
+  const [plan, setPlan] = useState<CloseOut | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => closeOut(rpc, me, owner).then((p) => live && setPlan(p)).catch(() => {});
+    load();
+    const id = setInterval(load, 5000);
+    return () => {
+      live = false;
+      clearInterval(id);
+    };
+  }, [me, owner]);
+  const withTokens = (plan?.ixs.length ?? 0) > 1;
   return (
     <section className="sheet">
       <h2>Close the settled vault</h2>
-      <p className="small muted">Every heir has been paid. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
+      <p className="small muted">Every heir has claimed their SOL. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
+      {plan?.blocker && (
+        <p className="notice" data-close="held">
+          The vault cannot close yet. {plan.blocker}
+        </p>
+      )}
       {mine && pending ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Vault closed')} />
       ) : (
         <div className="row">
           <button
             className="btn btn-primary"
-            disabled={!!pending}
+            disabled={!!pending || !plan || !!plan.blocker}
             onClick={() =>
               setPending({
                 title: 'Close the settled vault',
                 signer: me,
                 confirmLabel: 'Sign and close',
-                build: async () => [await ixCloseSettled(owner)],
+                build: async () => {
+                  const p = await closeOut(rpc, me, owner);
+                  if (p.blocker) throw new Error(p.blocker);
+                  return p.ixs;
+                },
                 rows: [
-                  ['Program', 'Heirloom close_settled'],
-                  ['Returns to the owner', `${formatSol(snap.lamports)} SOL rent deposit`],
+                  ['Program', withTokens ? 'Heirloom close_token_vault, then close_settled' : 'Heirloom close_settled'],
+                  ['Returns to the owner', `${formatSol(snap.lamports)} SOL rent deposit${withTokens ? ', plus the USDC accounts\u2019 rent and any USDC that arrived after settlement' : ''}`],
                 ],
                 explain: { action: 'close_settled', owner, amountLamports: snap.lamports.toString() },
               })
@@ -551,14 +609,16 @@ function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { sn
   );
 }
 
-function SetupForm({ me, personas, pending, setPending, done, balance }: PanelProps & { personas: Personas; balance?: bigint }) {
+function SetupForm({ me, personas, walletAddr, pending, setPending, done, balance }: PanelProps & { personas: Personas; walletAddr: Address | null; balance?: bigint }) {
   const [heirs, setHeirs] = useState([
     { key: personas.heirA.address as string, pct: '60' },
     { key: personas.heirB.address as string, pct: '40' },
   ]);
   const [interval, setIntervalS] = useState('90');
   const [grace, setGrace] = useState('30');
-  const [useGuardian, setUseGuardian] = useState(true);
+  const [guardianChoice, setGuardianChoice] = useState<'demo' | 'wallet' | 'none'>('demo');
+  // A connected wallet that is not the signer here can be named, so it can later claim or pause.
+  const otherWallet = walletAddr && walletAddr !== me.address ? walletAddr : null;
   const [deposit, setDeposit] = useState('0.2');
   const total = heirs.reduce((s, h) => s + (Number(h.pct) || 0), 0);
   const amount = parseSol(deposit);
@@ -566,7 +626,7 @@ function SetupForm({ me, personas, pending, setPending, done, balance }: PanelPr
 
   function review() {
     const hs = heirs.map((h) => ({ key: h.key as Address, shareBps: Math.round(Number(h.pct) * 100) }));
-    const guardian = useGuardian ? personas.guardian.address : null;
+    const guardian = guardianChoice === 'demo' ? personas.guardian.address : guardianChoice === 'wallet' && otherWallet ? otherWallet : null;
     setPending({
       title: 'Create the vault and lock SOL',
       signer: me,
@@ -624,6 +684,11 @@ function SetupForm({ me, personas, pending, setPending, done, balance }: PanelPr
                 Remove last
               </button>
             )}
+            {otherWallet && heirs.length > 1 && !heirs.some((h) => h.key === otherWallet) && (
+              <button className="btn-quiet btn" onClick={() => setHeirs(heirs.map((x, j) => (j === heirs.length - 1 ? { ...x, key: otherWallet } : x)))}>
+                Name my wallet as heir {heirs.length}
+              </button>
+            )}
             <span className={Math.abs(total - 100) < 1e-9 ? 'muted small' : 'error'}>Shares total {total}%</span>
           </div>
           <div className="grid-2">
@@ -652,9 +717,10 @@ function SetupForm({ me, personas, pending, setPending, done, balance }: PanelPr
             </label>
             <label className="field">
               Guardian
-              <select value={useGuardian ? 'yes' : 'no'} onChange={(e) => setUseGuardian(e.target.value === 'yes')}>
-                <option value="yes">Demo Guardian {short(personas.guardian.address)}</option>
-                <option value="no">No guardian</option>
+              <select value={guardianChoice} onChange={(e) => setGuardianChoice(e.target.value as 'demo' | 'wallet' | 'none')}>
+                <option value="demo">Demo Guardian {short(personas.guardian.address)}</option>
+                {otherWallet && <option value="wallet">My wallet {short(otherWallet)}</option>}
+                <option value="none">No guardian</option>
               </select>
             </label>
           </div>
@@ -782,7 +848,8 @@ function Funds({ me, view, pending, setPending, done }: PanelProps & { snap: Vau
       title: kind === 'deposit' ? 'Add SOL to the vault' : kind === 'withdraw' ? 'Take SOL back out' : 'Close the vault and take everything back',
       signer: me,
       confirmLabel: kind === 'deposit' ? 'Sign deposit' : kind === 'withdraw' ? 'Sign withdrawal' : 'Sign and close',
-      build: async () => [kind === 'deposit' ? await ixDeposit(me, amount!) : kind === 'withdraw' ? await ixWithdraw(me, amount!) : await ixCancel(me)],
+      build: async () =>
+        kind === 'cancel' ? await ixsCancel(rpc, me) : [kind === 'deposit' ? await ixDeposit(me, amount!) : await ixWithdraw(me, amount!)],
       rows: [
         ['Program', `Heirloom ${kind}`],
         ['Amount', kind === 'cancel' ? `${formatSol(view.pot)} SOL plus the account rent` : `${amt} SOL`],
@@ -962,6 +1029,7 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
   }
 
   return (
+    <>
     <section className="sheet">
       <h2>{heir.claimed ? 'You have claimed' : canClaim ? 'Your share is ready' : 'Waiting'}</h2>
       <p className="small">
@@ -1000,6 +1068,8 @@ function HeirPanel({ me, ownerAddr, snap, view, pending, setPending, done }: Pan
         </div>
       )}
     </section>
+    <UsdcHeir me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />
+    </>
   );
 }
 

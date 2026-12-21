@@ -36,7 +36,9 @@ pub struct Vault {
     pub created_at: i64,
     // While Active: end of the guardian pause (0 = none).
     // From the first claim on: the time of that first claim, which is the
-    // moment the vault actually unlocked. Reusing the field keeps the
+    // moment the vault actually unlocked. If a token claim came first, the
+    // first SOL claim moves it to its own time: the SOL claim window counts
+    // from it (F8). Reusing the field keeps the
     // 371-byte layout of vaults already on devnet; `unlock_at` is unaffected
     // because the first claim can only happen at or after it.
     // (Plain comments: Anchor's IDL would copy doc comments onto the
@@ -52,6 +54,32 @@ pub struct Vault {
     /// SHA-256 of the off-chain handoff guide (all zero = none).
     pub guide_hash: [u8; 32],
     pub bump: u8,
+}
+
+/// USDC held for a vault. PDA seeds: ["tvault", vault, mint]. The tokens sit in the
+/// associated token account of the vault PDA; this account only keeps the claim accounting,
+/// so `Vault` (and the 371-byte vaults already on devnet) stays unchanged.
+#[account]
+#[derive(InitSpace)]
+pub struct TokenVault {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    /// Active until the first token claim, Claiming after it, Settled when every share is done.
+    pub status: VaultStatus,
+    /// Bit i set = vault.heirs[i] has claimed (or forfeited) their token share.
+    pub claimed_bitmap: u8,
+    /// Token balance frozen at the first token claim; shares are computed on it.
+    pub claim_snapshot: u64,
+    pub claimed_total: u64,
+    pub bump: u8,
+    /// Time of the first token claim on this record; the token sweep opens one claim window
+    /// after it (never earlier than the vault's own deadline, since claims need the unlock).
+    pub first_claim_at: i64,
+    /// Set by `token_sweep_unclaimed`; it runs once.
+    pub swept: bool,
+    /// Amount the sweep owed heir i but could not deliver (ATA missing, frozen or not theirs).
+    /// The heir takes it with `token_claim`. The token vault settles when all are zero.
+    pub pending: [u64; MAX_HEIRS as usize],
 }
 
 impl Vault {
@@ -84,9 +112,9 @@ pub fn full_bitmap(n: usize) -> u8 {
     }
 }
 
-/// End of the claim window: after this, unclaimed shares can be swept to the
-/// heirs who claimed. Only meaningful once the vault is Claiming, when
-/// `unlock_at()` is frozen at the first-claim time (see `paused_until`).
+/// End of the SOL claim window: after this, unclaimed SOL shares can be swept to
+/// the heirs who claimed SOL. Only meaningful once a SOL claim exists, when
+/// `unlock_at()` is frozen at the first SOL claim time (see `paused_until`).
 pub fn claim_deadline(vault: &Vault) -> Result<i64> {
     vault
         .unlock_at()?
@@ -235,5 +263,47 @@ pub struct UnclaimedSwept {
 #[event]
 pub struct VaultClosed {
     pub vault: Pubkey,
+    pub returned: u64,
+}
+
+#[event]
+pub struct TokenDeposited {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct TokenWithdrawn {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+}
+
+#[event]
+pub struct TokenClaimed {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub heir: Pubkey,
+    pub amount: u64,
+    pub settled: bool,
+    pub recipient: Pubkey,
+}
+
+#[event]
+pub struct TokenUnclaimedSwept {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    pub amount: u64,
+    /// Owed to payees the sweep could not pay; kept for them in `pending`.
+    pub undelivered: u64,
+    pub forfeited_bitmap: u8,
+}
+
+#[event]
+pub struct TokenVaultClosed {
+    pub vault: Pubkey,
+    pub mint: Pubkey,
+    /// Tokens sent to the owner's token account on close.
     pub returned: u64,
 }
