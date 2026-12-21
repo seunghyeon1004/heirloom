@@ -18,7 +18,7 @@ const ALLOWED = new Set([
   'sendTransaction',
 ]);
 const MAX_BODY = 8_000;
-const DELAYS_MS = [300, 800, 1600];
+const FALLBACKS = ['https://devnet.rpcpool.com', 'https://solana-devnet.gateway.tatum.io'];
 
 export async function POST(req: Request) {
   if (!rateLimit(`rpc:${clientIp(req)}`, 600, 60_000)) return bad('Too many requests', 429);
@@ -31,13 +31,23 @@ export async function POST(req: Request) {
     return bad('Not JSON');
   }
   if (typeof method !== 'string' || !ALLOWED.has(method)) return bad('Method not allowed', 403);
-  const upstream = process.env.RPC_URL ?? RPC_URL;
-  for (let attempt = 0; ; attempt++) {
-    const res = await fetch(upstream, { method: 'POST', headers: { 'content-type': 'application/json' }, body, cache: 'no-store' });
-    if (res.status === 429 && attempt < DELAYS_MS.length) {
-      await new Promise((r) => setTimeout(r, DELAYS_MS[attempt]));
-      continue;
+  // The public endpoint also limits the server's own address, so try the other keyless devnet
+  // endpoints before giving up. All of them serve the same cluster.
+  const upstreams = [process.env.RPC_URL ?? RPC_URL, ...FALLBACKS];
+  let last: Response | null = null;
+  for (let round = 0; round < 2; round++) {
+    for (const upstream of upstreams) {
+      try {
+        const res = await fetch(upstream, { method: 'POST', headers: { 'content-type': 'application/json' }, body, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        const text = await res.text();
+        const limited = res.status === 429 || (res.status >= 500 && res.status < 600) || /"code":\s*-32029/.test(text);
+        if (!limited) return new Response(text, { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+        last = new Response(null, { status: 429 });
+      } catch {
+        last = new Response(null, { status: 429 });
+      }
     }
-    return new Response(await res.text(), { status: res.status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    await new Promise((r) => setTimeout(r, 600));
   }
+  return last ?? bad('Upstream unavailable', 429);
 }
