@@ -115,8 +115,30 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
 
 ## Result
 
-- Date, tester:
-- App URL used (local or preview, with commit):
-- Phantom version:
-- Steps passed:
-- Steps failed or skipped, with the exact message:
+- Date, tester: 2026-12-21, the project owner, with a fresh Phantom test wallet
+  (`5CcxFh5mWDeS6bfhrNMfewdzX65nzFEE8C4sYw6dPRfm`) on devnet.
+- App URL used: https://heirloom-nine-gray.vercel.app (live). The run started on the build of merge
+  `e9bdee6` and ended on `36003a6`; the two RPC fixes below were deployed during it.
+- Phantom version: not recorded.
+- Steps passed, each confirmed from the program's devnet transactions: create vault with a first
+  deposit (5), SOL withdrawal (7), USDC deposit and withdrawal (U2, U3; 10 USDC each way, then a
+  second 10 USDC deposit), Heir A and Heir B SOL claims (11, 12), both USDC claims (U4, 12; 6 and
+  4 USDC), and the close (13): `close_token_vault` and `close_settled` in one transaction,
+  `5uvp2zYfr2nTrN6GTWHJXgsVqiUPwrvRf1Fmtwhhht5DttYQJ4ZCxsD3ynNqhGTbAjgNJU5VUGNrZQupMfqWoZcQ`.
+- Not done in this run: the handoff guide (9), the wallet as heir and guardian (14 to 16), and the
+  e-mail check-in (17 to 19; the relay is off on the live app). A separate check-in (8) was not
+  signed; the USDC deposit restarted the timer instead.
+- Phantom warnings: none were reported by the tester. What Phantom's popups showed was not
+  written down.
+- Problems found:
+  1. The public devnet endpoint answered HTTP 429 to the tester's connection, so reviews showed
+     "would fail: Solana error #8100002" and one signed deposit was never sent. The vault timer
+     ran out while this was happening; the next owner transaction locked it again. Fixed during
+     the run: the app repeats refused requests, then sends them through its own `/api/rpc`
+     route, which tries two other keyless devnet endpoints when the public one refuses the
+     server as well (commits `f89d6cc`, `3bf9483`, `36003a6`).
+  2. A heir with no SOL cannot pay the claim fee: the review said "InvalidAccountForFee". The
+     checklist already says to fund the heirs first; the app does not say so on the claim sheet.
+  3. The checklist calls the owner's close step "Review close with Claude", which only appears
+     once both heirs have claimed their SOL. Before that there is no close button for a vault
+     that heirs have started to claim.
