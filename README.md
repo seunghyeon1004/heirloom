@@ -6,7 +6,8 @@ A dead-man's switch for crypto inheritance on Solana. You lock SOL in a program-
 
 - Program (devnet): `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv` ([Explorer](https://explorer.solana.com/address/2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv?cluster=devnet))
 - Live demo: https://heirloom-nine-gray.vercel.app
-- Demo video: https://youtu.be/LiBoJAFgH70
+- Demo video (December 2026, 2:20): https://youtu.be/Me1POXmxMo0
+- First video from the hackathon weekend: https://youtu.be/LiBoJAFgH70
 - Pitch deck: [docs/deck.pdf](docs/deck.pdf)
 - Deploy tx (devnet, verified build of commit e9bdee6, 2026-12-21, SOL and USDC): [547fnQB…zpdCJ](https://explorer.solana.com/tx/547fnQBty1BYbLVbKkrojSFVuhQ3eZkZW6CkCgJFEdH8vXdcLrdzZLbhrWsmk3CaFoV4fnTvRfnCzzJ4QnFzpdCJ?cluster=devnet), IDL published on-chain. On-chain hash `e63e1a35…8f34` equals `solana-verify build` of the public commit (see `docs/SECURITY_REVIEW.md`). The earlier SOL-only deploy (commit f8b3ca7, 2026-12-11) had hash `c63f163e…e61c`.
 - Example demo vault on devnet: [A943…6xxb](https://explorer.solana.com/address/A943ZDs8jAjxLx3NzgZWDVDU5u2LpwhLNCvAbfQp6xxb?cluster=devnet) (created, checked in, guide sealed, guardian pause, two claims)
@@ -179,10 +180,11 @@ Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vau
 - A heir who has not claimed within one year of the first claim forfeits their share to the heirs who claimed, once anyone runs `sweep_unclaimed`. If no heir ever claims, the vault stays Active forever (nobody can sweep it); the funds are stuck, not stolen.
 - Clock: unlock and deadline use the validator clock (`Clock::unix_timestamp`), which can drift by seconds to minutes. All windows are long enough for that not to matter, except the 60-second demo interval.
 - The `heartbeat_authority` key can keep the vault alive forever if it keeps signing. Do not hand it to an automated service you do not control.
-- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect ("Use my wallet") and sign as the owner of its own vault, or as heir or guardian of another. An automated test drives that path with a Wallet Standard test wallet in Playwright's bundled Chromium, both for wallets that sign and for wallets that only sign and send. A run with the real Phantom extension is a manual checklist (`docs/WALLET_TEST.md`) and has not been recorded yet.
+- The demo uses four throwaway keypairs kept in browser `localStorage`, so judges can play every role without installing a wallet. A real Wallet Standard wallet (Phantom, Solflare and so on) can also connect ("Use my wallet") and sign as the owner of its own vault, or as heir or guardian of another. An automated test drives that path with a Wallet Standard test wallet in Playwright's bundled Chromium, both for wallets that sign and for wallets that only sign and send. A run with the real Phantom extension is a manual checklist (`docs/WALLET_TEST.md`). It was run once on 2026-12-21 against the live app with Phantom 26.48.0 on devnet: create with deposit, SOL withdraw, USDC deposit and withdraw, both heirs' SOL and USDC claims, and close all went through. The steps that were not run, and the three problems the run found, are listed in that file.
 - The handoff guide text is stored only in the browser in this prototype. The chain holds only its SHA-256. A production version would encrypt it to the heirs, store it off-chain, and release it after a claim.
 - The check-in is in-app chat. It does not send email or Telegram reminders yet, and there is no scheduled relay. The `heartbeat_authority` relay key is supported and tested on-chain, but the hosted relay is not wired up.
 - Rate limiting on the API routes is in-memory per server instance (best effort).
+- RPC: the app talks to the public devnet endpoint, which refuses a browser after about 100 requests in 10 seconds (HTTP 429). The app retries, then sends requests through its own `/api/rpc` route for a minute; that route allows only the methods the app uses and tries two other keyless devnet endpoints. A production build needs a paid RPC provider.
 - The faucet route tops up demo wallets from a throwaway devnet key and is disabled when that key is unset.
 - This is not a legal will and it does not replace inheritance law in any jurisdiction.
 
