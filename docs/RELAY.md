@@ -67,7 +67,7 @@ or funded.
 | `CRON_SECRET` and a Vercel Cron schedule | a daily job that finds vaults whose check-in is due soon and mails a link | a new `/api/relay/cron` route that checks the secret |
 | An e-mail sign-up step | the owner binds an e-mail to their wallet. The owner should sign an off-chain message ("send Heirloom reminders for <owner> to <email>") so nobody can subscribe someone else's address. A confirmation mail is also needed against typos | a small route plus a form; stored in the same KV |
 
-Until these exist, `RELAY_FEE_PAYER_SECRET_KEY` is unset on Vercel. Every relay route answers 503
+Until these exist, `RELAY_FEE_PAYER_SECRET_KEY` is unset on Vercel. The relay routes answer 503 (the test-only `dev-link` route answers 404)
 and the `/checkin` page says the relay is not configured. For testing,
 `RELAY_DEV_LINKS=1` enables `POST /api/relay/dev-link` (the "Make a test check-in link" button on
 `/checkin`), which mints a link the way the cron job would. It works only on a local dev server

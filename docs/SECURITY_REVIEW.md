@@ -252,7 +252,7 @@ Mutation check (2,000 cases each, the injected bug reverted after each run):
 
 **Review status: internal, AI-assisted only.** This section is not covered by the independent audit above (which never saw token code), and there is no paid human audit. Devnet only.
 
-Design and go decision: `docs/USDC_DECISION.md`. Code: `programs/heirloom/src/instructions/tokens.rs`. Tests: `programs/heirloom/tests/token.rs` (25 LiteSVM tests) and the token operations in `fuzz.rs`.
+Design and go decision: `docs/USDC_DECISION.md`. Code: `programs/heirloom/src/instructions/tokens.rs`. Tests: `programs/heirloom/tests/token.rs` (35 LiteSVM tests) and the token operations in `fuzz.rs`.
 
 ### Internal audit of the token vault (2026-12-18)
 
@@ -396,6 +396,6 @@ Client compatibility: `claim` gained the `recipient` account, so the old client'
 - `MIN_INTERVAL_SECS = 60` and a zero grace period exist for live demos. **Mainnet blocker**: raise the floor to days.
 - No paid human audit. Mainnet would need one, plus a multisig or immutable upgrade authority (the verifiable build is already in place).
 - Deployed program: native SOL and the USDC token vault (one allowlisted mint, devnet USDC), on devnet since 2026-12-21. The token code had internal AI-assisted review only. Accepted risk: Circle's freeze authority over USDC can freeze the vault's token account (then no token can move, and the parent vault can never be closed, so about 0.0035 SOL of rent stays locked) and the owner's token account (then the owner cannot drain the token side to cancel until it is unfrozen).
-- A claim of either asset ends the owner's control and freezes both snapshots. The SOL claim window counts from the first SOL claim, the token window from the first token claim (F8, F7). An asset nobody has claimed cannot be swept: it stays claimable by the heirs, and the parent's rent stays locked until they do. The app's USDC screens are on the branch and stay off until the program upgrade.
+- A claim of either asset ends the owner's control and freezes the SOL snapshot; the token snapshot is frozen at the first token claim. The SOL claim window counts from the first SOL claim, the token window from the first token claim (F8, F7). An asset nobody has claimed cannot be swept: it stays claimable by the heirs, and the parent's rent stays locked until they do. The app's USDC screens are on the branch and stay off until the program upgrade.
 - If no heir ever claims, funds stay in the vault.
 - One vault per owner.

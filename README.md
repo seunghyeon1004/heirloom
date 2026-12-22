@@ -52,7 +52,7 @@ flowchart LR
 - `app/src/generated`: a Kit client that Codama generates from the Anchor IDL (`npm run codegen`).
 - `app/src/lib/heirloom.ts`: shared helpers for the PDA, fetch and decode (with an owner check), the vault view and the instruction builders.
 - `app/src/lib/tx.ts`: the transaction path: build, then `simulateTransaction`, then the user approves, then sign, send and confirm. It also reads the clock from the Clock sysvar.
-- `app/src/app/api/ai/*`: the Claude calls. The server reads the vault from chain itself, so the browser cannot feed the model false numbers. The model gets those facts as tagged JSON data.
+- `app/src/app/api/ai/*`: the Claude calls. The server reads the vault from chain itself, so the browser cannot feed the model false numbers about the vault. The explain route is the exception: the amount being signed, the pause length and the simulation result come from the browser, so that explanation describes what the page says it is about to send. The model gets those facts as tagged JSON data.
 
 ### Vault PDA
 
@@ -98,7 +98,7 @@ stateDiagram-v2
 - Double claims are blocked by a claimed bitmap. Each claim sets its bit before any lamports move.
 - Rent: withdrawals and claims never go below the rent-exempt minimum. The vault ends with exactly that minimum, and a test asserts it. Payouts check the recipient's rent state first, so a payout cannot abort a claim or sweep with the runtime's opaque rent error.
 - The heir share base is frozen at the first claim. After that, deposits and owner actions are rejected.
-- The guardian can delay heirs by at most about 90 days in total (3 pauses of up to 30 days each). The counter resets only when the owner checks in. The guardian never touches funds.
+- The guardian can delay heirs by at most about 90 days in total (3 pauses of up to 30 days each). The counter resets whenever the timer restarts: an owner action, a deposit, or a heartbeat from the owner or the relay key. The guardian never touches funds.
 - The relay key can only call `heartbeat`. If it leaks, the worst case is that an attacker keeps the vault alive and delays inheritance. Funds cannot move. The owner can rotate it with `update_config`.
 - The full review, invariants, fuzzing method and dependency audit are in [`docs/SECURITY_REVIEW.md`](docs/SECURITY_REVIEW.md).
 - The AI layer has no keys and no signing power. Claude only explains and nudges, and only a wallet signature changes state. The guide endpoint refuses text that looks like a seed phrase or private key. Only the guide's SHA-256 goes on-chain.
@@ -108,7 +108,7 @@ stateDiagram-v2
 Requirements: Rust (the toolchain is pinned in `rust-toolchain.toml`), Solana CLI 4.x, Anchor CLI 1.2.1, Node 20.18+ and Surfpool 1.5.
 
 ```bash
-# program + 40 LiteSVM tests + 27 USDC tests + the property-based fuzz test (256 random sequences)
+# program + 40 LiteSVM tests + 35 USDC tests + the property-based fuzz test (256 random sequences)
 NO_DNA=1 anchor test --skip-deploy   # Anchor.toml targets devnet; --skip-deploy keeps tests local
 
 # longer fuzz run (release build is about 8x faster)
@@ -190,7 +190,7 @@ Fuzz test (`programs/heirloom/tests/fuzz.rs`): `proptest` generates a random vau
 
 ## Built with
 
-Anchor 1.2.1, LiteSVM 0.18, Surfpool 1.5, @solana/kit 8.6, Codama, Next.js 16 and the Anthropic TypeScript SDK (Claude `claude-sonnet-5-5`). The fonts are General Sans (Fontshare) and Geist Mono. Templates and libraries are listed in `app/package.json` and `Cargo.toml`. All Heirloom code was written during the hackathon window, starting Nov 6, 2026 12:00 ET.
+Anchor 1.2.1, LiteSVM 0.18, Surfpool 1.5, @solana/kit 8.6, Codama, Next.js 16 and the Anthropic TypeScript SDK (Claude `claude-sonnet-5-5`). The fonts are General Sans (Fontshare) and Geist Mono. Templates and libraries are listed in `app/package.json` and `Cargo.toml`. The first version was written during the hackathon window, starting Nov 6, 2026 12:00 ET. The real-wallet path, the USDC vault and the check-in relay were added in December 2026 under the MLH x Solana microgrant.
 
 ## License
 
