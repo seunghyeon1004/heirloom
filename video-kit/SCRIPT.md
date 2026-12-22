@@ -1,65 +1,57 @@
-# Heirloom demo video: script and shot list
+# Heirloom | Daybreak
 
-Length: 2:20 (140 s; the brief allows 2:00 to 3:00). Nineteen clips in `clips/`, in this order, each already cut to its slot.
-Written to be understood with the sound off: every point the voiceover makes is also on screen, in the footage or in the caption.
+**Cut and probed. Check the frames before handoff. Funded USDC version.**
 
-What the footage is:
+2:34 (154 seconds). Each row is one clip. Use the caption breaks shown below.
 
-- Shots 03 to 12 and 14 come from one continuous take on the live app (https://heirloom-nine-gray.vercel.app) against the
-  deployed devnet program `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv`. The four roles are throwaway devnet wallets made
-  for this video and loaded the way the app stores its own demo wallets; every action is a real devnet transaction.
-- Shot 10 is the demo timer (90 s interval plus 30 s grace, about two minutes) sped up 14.6x. The caption says so.
-  Other app shots run between 0.95x and 2.6x to fit their slots; `clips.json` lists every speed.
-- Shots 07 and 13 are Solana Explorer pages of the same transactions. Shot 17 is the public repo on GitHub.
-- Shots 01, 02, 15, 16, 18 and 19 are title cards made in HTML (`cards/`). Shot 15 is `architecture.svg`.
-- Claude's explanations in the review cards are real answers from the live app (model `claude-sonnet-5-5`), unedited. They
-  are longer than a viewer can read at this pace; the caption carries the point.
-- The coral ring is a pointer marker added by the recorder, so viewers can follow the clicks.
+The sun is the clock. Keep the same frame from the descent through the reveal. Let the gold bands hold before following the link. Return to the same composition for the quiet blue settlement.
 
-Voiceover pace: about 2.5 words a second. Each line fits its slot.
+| # | Time | Clip | Image | Speed | Caption | Voiceover |
+|---|---|---|---|---|---|---|
+| 01 | 0:00 to 0:07 | `01-question.mp4` | A low sun above engraved waves. A question for the owner. | 1x | Who could reach your crypto if you died? | If you died tomorrow, could your family reach your crypto? |
+| 02 | 0:07 to 0:13 | `02-heirloom.mp4` | Heirloom title. The horizon rises into the vault's cobalt sky. | 1x | An inheritance vault on Solana devnet.<br>Check in to keep it locked. | Heirloom lets you name heirs and keep control by checking in. |
+| 03 | 0:13 to 0:21 | `03-shares.mp4` | Live setup. Four demo wallets, default heirs, short interval and grace. | 1x | The owner sets aside 0.2 test SOL.<br>Heir A gets 60% and Heir B gets 40%. | Here the owner sets aside test funds for two heirs, split sixty and forty percent. |
+| 04 | 0:21 to 0:33 | `04-before-you-sign.mp4` | Creation review, simulation result, live explanation and signature. | 1x | The app simulates the transaction.<br>Claude explains it. The owner signs. | Before signing, the owner can see where the money will go. The app runs a simulation and Claude explains the result. |
+| 05 | 0:33 to 0:38 | `05-sealed.mp4` | The live deed turns cobalt. Timer and sun at the top of the cycle. | 1x | The countdown includes the grace period. | The clock shows how long until heirs can claim. |
+| 06 | 0:38 to 0:48 | `06-deposit.mp4` | Owner sheet, deposit review and refreshed vault balance. | 1x | The owner adds 4 devnet USDC.<br>A deposit also resets the clock. | The owner adds four devnet USDC. The deposit also restarts the clock. |
+| 07 | 0:48 to 0:56 | `07-check-in.mp4` | Claude's check-in prompt, heartbeat review, signature and reset. | 1x | The owner can also check in without moving funds.<br>Claude cannot sign. | A signed check-in buys more time without moving any money. Claude cannot sign it. |
+| 08 | 0:56 to 1:05 | `08-sunset.mp4` | Continuous active countdown to the check-in deadline. Follow the sun. | 9.52x | The owner misses the 90-second check-in.<br>Demo timer at 9.52x speed. | This time the owner goes quiet. Watch the sun sink as the deadline approaches. |
+| 09 | 1:05 to 1:11 | `09-grace.mp4` | The same view at dusk, through the last second of grace. | 4.82x | 30 seconds of grace at 4.82x speed.<br>The owner can still check in. | At dusk, the owner still has thirty seconds to check in. |
+| 10 | 1:11 to 1:17 | `10-inheritance.mp4` | Gold replaces dusk. The two bands show proportional shares. | 1x | Grace ends. Each heir can now claim<br>with their own wallet. | Now either heir can claim. The bands show how much each receives. |
+| 11 | 1:17 to 1:25 | `11-heir-link.mp4` | Copy heir link, then the actual linked page as Heir A with the address notice. | 1x | The link opens the vault for Heir A.<br>It gives no signing rights. | The owner shares a link. It shows the vault, but only a named heir can claim. |
+| 12 | 1:25 to 1:32 | `12-first-claim.mp4` | Heir A reviews and signs the SOL claim. The deed enters claiming. | 1x | Heir A claims 60% of the SOL.<br>That first claim fixes the SOL split. | The first claim fixes the balance used to calculate both heirs’ shares of SOL. |
+| 13 | 1:32 to 1:40 | `13-heir-usdc.mp4` | Heir A's USDC sheet, separate review and receipt. | 1x | Heir A claims 60% of the USDC separately. | With a separate signature, the same heir collects sixty percent of the test USDC. |
+| 14 | 1:40 to 1:46 | `14-second-heir.mp4` | Heir B signs for the remaining USDC. Receipt follows. | 1x | Heir B collects the remaining USDC. | The second heir collects the remaining USDC. |
+| 15 | 1:46 to 1:52 | `15-last-claim.mp4` | Heir B's SOL review and signature. | 1x | Heir B signs for the last share of SOL. | One last signature pays out the rest of the SOL. |
+| 16 | 1:52 to 1:57 | `16-settled.mp4` | Quiet blue deed, total paid out and both shares marked claimed. | 1x | Both heirs have been paid. | The vault settles. Both shares are paid. |
+| 17 | 1:57 to 2:05 | `17-close.mp4` | Owner's close panel, review, signature and return to the empty deed. | 1x | The owner closes the vault in the app<br>and gets the rent deposit back. | The owner closes the vault in the app and gets the account rent back. |
+| 18 | 2:05 to 2:11 | `18-program.mp4` | Solana Explorer on devnet, successful program upgrade from the deployment record. | 1x | Solana Explorer records the program upgrade<br>on December 21, 2026. | This upgrade brought USDC to the devnet program. |
+| 19 | 2:11 to 2:20 | `19-evidence.mp4` | Test counts, fuzz run and verified build hash for e9bdee6. | 1x | The verified build and the deployed program<br>have the same hash. | The team tested the compiled program. Its verified build hash matches the program running on devnet. |
+| 20 | 2:20 to 2:28 | `20-limits.mp4` | Separate Phantom run, relay status and review limits. | 1x | Devnet only. AI-assisted review.<br>No human audit or live e-mail delivery. | The owner also tested with Phantom. The relay is off. There has been no human audit. |
+| 21 | 2:28 to 2:34 | `21-credits.mp4` | Heirloom, app and source addresses, grant credit. | 1x | Built under an MLH x Solana microgrant. | Thank you to MLH and Solana. |
 
-| # | Time | Clip | On screen | Caption (burn in) | Voiceover |
-|---|---|---|---|---|---|
-| 1 | 0:00.0 to 0:08.0 | `01-problem.mp4` | Title card: "Crypto dies with its owner." A wallet ledger: 4.20 SOL, private key with the owner (struck out), heirs: no key | Crypto dies with its owner. The heirs have no key. | When someone dies holding crypto, the coins stay behind one private key. Their family has no way in. |
-| 2 | 0:08.0 to 0:15.0 | `02-idea.mp4` | Title card: Heirloom, a dead-man's switch for SOL, in three steps: lock and name heirs, check in, stop and heirs claim | Heirloom: check in now and then, or your heirs can claim. A Solana program enforces it. | Heirloom is a dead-man's switch on Solana. Check in now and then, or your heirs can claim. |
-| 3 | 0:15.0 to 0:20.0 | `03-live-app.mp4` | The live app on devnet as the Owner: no vault yet, the four demo roles in the top bar | The live app on Solana devnet. Throwaway test wallets play each role. | The live app on devnet, with a test wallet per role. |
-| 4 | 0:20.0 to 0:26.0 | `04-name-heirs.mp4` | Set-up form: Heir A 60%, Heir B 40%, check in every 90 seconds (demo), 30 s grace, guardian, 0.2 SOL | The owner names two heirs, 60% and 40%, and a 90-second demo timer. | The owner names two heirs, sixty and forty percent, and a short demo timer. |
-| 5 | 0:26.0 to 0:36.0 | `05-simulate-explain-sign.mp4` | Review card: simulation "would succeed" with compute units, Claude's plain-words explanation, then Sign and create vault | Every transaction is simulated, then Claude explains it. Only the owner's signature sends it. | Before anything is signed, it is simulated and Claude explains it in plain words. Then the owner signs. |
-| 6 | 0:36.0 to 0:41.0 | `06-vault-sealed.mp4` | The deed: Sealed, countdown running, the heirs ledger and 0.2 SOL in the vault | Vault created. 0.2 test SOL locked. The countdown runs. | The vault is live, and the countdown starts. |
-| 7 | 0:41.0 to 0:47.0 | `07-explorer-create.mp4` | Solana Explorer: the create transaction, Success, Heirloom program logs | The same transaction on Solana Explorer (devnet). | Here is that transaction on Solana Explorer. |
-| 8 | 0:47.0 to 0:56.0 | `08-checkin-chat.mp4` | Check-in panel: Claude's nudge, the owner replies "All good, just a busy week.", Claude answers | Claude nudges the owner to check in. It has no keys and cannot reset the timer. | Claude nudges the owner to check in, but it has no keys. It can't reset the timer itself. |
-| 9 | 0:56.0 to 1:04.0 | `09-checkin-signed.mp4` | Review of the check-in (Moves funds: no), Sign check-in, the countdown jumps back up | The owner signs a check-in. The timer starts over. | One signature from the owner, and the timer starts over. |
-| 10 | 1:04.0 to 1:12.0 | `10-timer-runs-out.mp4` | The countdown runs to zero, the status turns to Check-in overdue (grace), then Unlocked for heirs | The owner goes quiet. Check-in missed, grace period over: unlocked. (Two minutes, sped up about 15x.) | Now the owner goes quiet. The check-in is missed, the grace period runs out, and the vault unlocks. |
-| 11 | 1:12.0 to 1:21.0 | `11-heir-a-claims.mp4` | Role switch to Heir A: Your share is ready, review with simulation and Claude, Sign and claim; the deed stamps Claiming | Heir A claims 60%. The first claim freezes the pot, so every share uses the same balance. | Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way. |
-| 12 | 1:21.0 to 1:29.0 | `12-heir-b-settles.mp4` | Role switch to Heir B: review, Sign and claim; the deed stamps Settled, both heirs Claimed: yes | Heir B claims last. The vault settles. | Heir B claims the rest, and the vault settles. |
-| 13 | 1:29.0 to 1:34.0 | `13-explorer-last-claim.mp4` | Solana Explorer: Heir B's claim transaction, balance changes | Heir B's claim on Solana Explorer. | Every payout is on chain. |
-| 14 | 1:34.0 to 1:42.0 | `14-owner-closes.mp4` | Back to the Owner: Close the settled vault card, review with simulation and Claude, Sign and close; the deed returns to No vault yet | The owner closes the settled vault. Its rent deposit goes back to the owner. | Finally the owner closes the settled vault, and its rent deposit comes back. |
-| 15 | 1:42.0 to 1:51.0 | `15-architecture.mp4` | Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life | An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys. | Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power. |
-| 16 | 1:51.0 to 2:00.0 | `16-how-checked.mp4` | Card: 39 tests, 340,000 fuzz cases, verified build hash, review result: no Critical, High or Medium findings (AI-assisted internal review and an independent AI audit, not a paid human audit) | 39 tests. 340,000 fuzz cases. AI-assisted review and an independent AI audit: no Critical, High or Medium. Not a human audit. | Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit. |
-| 17 | 2:00.0 to 2:06.0 | `17-verified-build.mp4` | The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented | The devnet program hash equals a reproducible build of the public commit. | Anyone can check that devnet runs the public code. |
-| 18 | 2:06.0 to 2:13.0 | `18-honest-scope.mp4` | Card: Devnet only, on purpose. Test SOL only, mainnet waits for a paid human audit; AI-assisted review; demo timer; not a legal will | Devnet only. Mainnet waits for a paid human audit. | It runs on devnet only. Mainnet waits for a paid human audit. |
-| 19 | 2:13.0 to 2:20.0 | `19-end.mp4` | End card: Heirloom, app and repo addresses, program id, credit to the MLH x Solana microgrant | heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant | Try it on devnet. Built under an MLH and Solana microgrant. Thank you. |
+## Devnet signatures
 
-## Devnet transactions in the film
-
-| Shot | What | Signature |
+| Shot or preparation | Transaction | Signature |
 |---|---|---|
-| 05 to 07 | initialize + deposit 0.2 SOL (create the vault) | `4EWctEyd3u3sKzjqUdjHhW4GiGCaKAZLACB5KvVixKs1EmNTYEMRcXFdC4hJLyuMPcTAGgC5siwE6rFPKdZBLiMa` |
-| 09 | heartbeat (check-in) | `Wa24DSp11yk8iDdAefobhnytET75y4dCUDJg5xveN3jqDMSysJ6qC7TeSjwXiQP3KA1PmhDQg7NUHXbygnJgUvy` |
-| 11 | claim, Heir A, 60% (first claim, pot frozen) | `4Gxuk3bE11FfuPaFZ2LEYsAcQSAzeiePvSo6EoWUzt88CR5W9p8zAJfoEsRiGBHSq65hi8mWAhQxRT1JiFM6XSqc` |
-| 12, 13 | claim, Heir B, 40% (last claim, settles) | `5coUKjmVU1w9WTayxdgvbvi6eDjBWyRGF9Nr3p52dg4wuXPy5PdK6t2JCWBCcFM6x5UTc9pUn86vsWbqoejtXwA1` |
-| 14 | close_settled from the app's owner panel (rent back to the owner) | `2CTVKeA87yVhvRHj2LYLFMW9rdPhpTJq9eSjdSTQsoP4Zt2zLTjhhpTMvQ9sqs5n9esLA61rWSjfJKZjkLtdnpqW` |
+| Preparation or activity history | faucet Owner | [`3yFGuKhgHwQkyNoR2ShkquCa4fzFTmeyYymVGe6gDCkGkHEZzVa1f2w2jhA2tHWwptwzPEMxsY4RjFFbfXSvf9j5`](https://explorer.solana.com/tx/3yFGuKhgHwQkyNoR2ShkquCa4fzFTmeyYymVGe6gDCkGkHEZzVa1f2w2jhA2tHWwptwzPEMxsY4RjFFbfXSvf9j5?cluster=devnet) |
+| Preparation or activity history | faucet Heir A | [`5YMDZ9sP24JDXr7zr6QTF4maGYNozsPcBSQRJTygZc37N7HXAum6nLcMWSwTDGCmiLF1u9xGwGTNZ8BBPvRP21rg`](https://explorer.solana.com/tx/5YMDZ9sP24JDXr7zr6QTF4maGYNozsPcBSQRJTygZc37N7HXAum6nLcMWSwTDGCmiLF1u9xGwGTNZ8BBPvRP21rg?cluster=devnet) |
+| Preparation or activity history | faucet Heir B | [`35vS43Et2TfKTuHAwUVqWYjhVctgVKkqjWpLKZqMpThqrhuSGAvVf5RfYv3qNAsuECSD8F2sQngQuwUcwNQxfXDR`](https://explorer.solana.com/tx/35vS43Et2TfKTuHAwUVqWYjhVctgVKkqjWpLKZqMpThqrhuSGAvVf5RfYv3qNAsuECSD8F2sQngQuwUcwNQxfXDR?cluster=devnet) |
+| Preparation or activity history | faucet Guardian | [`2y2dMPHFHxH69TzTmYokpMEZhmdCTcP6XPW7KW5H8S4x2ymSr2vPzvH89sPVgsZNgBMkhGXhs7RrMrKUMrphMMXf`](https://explorer.solana.com/tx/2y2dMPHFHxH69TzTmYokpMEZhmdCTcP6XPW7KW5H8S4x2ymSr2vPzvH89sPVgsZNgBMkhGXhs7RrMrKUMrphMMXf?cluster=devnet) |
+| 04–05 | create | [`3HtHRmPA622yZq2MyuT4VHC5HkovSvjn6DTyo6SMygyyrERBfCkHDRcCCgAFStJKwvY1eqNBCRbRujqfxryfBUj4`](https://explorer.solana.com/tx/3HtHRmPA622yZq2MyuT4VHC5HkovSvjn6DTyo6SMygyyrERBfCkHDRcCCgAFStJKwvY1eqNBCRbRujqfxryfBUj4?cluster=devnet) |
+| 06 | deposit | [`48NgCiNdouRQ4vuemNM8EfMqdzaR88grhvWwv3p3BmPzPsYK7MhhtbLtYuNnNvDhE6VESTibPh9nzwSKf9uRpdMX`](https://explorer.solana.com/tx/48NgCiNdouRQ4vuemNM8EfMqdzaR88grhvWwv3p3BmPzPsYK7MhhtbLtYuNnNvDhE6VESTibPh9nzwSKf9uRpdMX?cluster=devnet) |
+| 07 | checkin | [`3fMVDqFp8RqX2vPaj1LXeqhiF44NKv1qXKi7Y2yzDaU7jaRdCqiCenmRFS67YPgMnwNwWyysbhAuhh7q4uaqdsvz`](https://explorer.solana.com/tx/3fMVDqFp8RqX2vPaj1LXeqhiF44NKv1qXKi7Y2yzDaU7jaRdCqiCenmRFS67YPgMnwNwWyysbhAuhh7q4uaqdsvz?cluster=devnet) |
+| 12 | solA | [`3RAxAshnrxvRBmC1St2HR2shhWUkXGAB9KjVm1T1jW3k7gNNxUNwhnv6mQ3Dwr7Y3zrwnATawk3n23X7peqmxoZ`](https://explorer.solana.com/tx/3RAxAshnrxvRBmC1St2HR2shhWUkXGAB9KjVm1T1jW3k7gNNxUNwhnv6mQ3Dwr7Y3zrwnATawk3n23X7peqmxoZ?cluster=devnet) |
+| 13 | tokenA | [`3dQmLP6y61eFzypYo44wKgdTCdriUuFmkcWuWc1weJ9HtbGD4FBXWRc3Y1PD7EzGFa5WbkDDYAhrDVH7e2F37WeA`](https://explorer.solana.com/tx/3dQmLP6y61eFzypYo44wKgdTCdriUuFmkcWuWc1weJ9HtbGD4FBXWRc3Y1PD7EzGFa5WbkDDYAhrDVH7e2F37WeA?cluster=devnet) |
+| 14 | tokenB | [`2XX7bGcqjobsu9XyofFC3pX1L5z6eSZTG56gbeW3KfSh5CbzcK9d6oT65qyvh5U6vwMjvW8xeW2PJWVMGn6T6tez`](https://explorer.solana.com/tx/2XX7bGcqjobsu9XyofFC3pX1L5z6eSZTG56gbeW3KfSh5CbzcK9d6oT65qyvh5U6vwMjvW8xeW2PJWVMGn6T6tez?cluster=devnet) |
+| 15–16 | solB | [`4jR2ACm7HxnPr3LCTupWN8r6cU6bmSKMxTZobydWgncCiTi1WE7iA1Vyk5hcpgHkJ1vdhLcVz4gakkNkrj62L2k2`](https://explorer.solana.com/tx/4jR2ACm7HxnPr3LCTupWN8r6cU6bmSKMxTZobydWgncCiTi1WE7iA1Vyk5hcpgHkJ1vdhLcVz4gakkNkrj62L2k2?cluster=devnet) |
+| 17 | close | [`5ZVYN47q4vFFQz72AwWLFkuFAMxjuKBq4frSxJ1gQniraGWLsHbQfyx1xAWeb5VpggDbQxKHnEyYzfgby2Bz9avM`](https://explorer.solana.com/tx/5ZVYN47q4vFFQz72AwWLFkuFAMxjuKBq4frSxJ1gQniraGWLsHbQfyx1xAWeb5VpggDbQxKHnEyYzfgby2Bz9avM?cluster=devnet) |
+| 18 | upgrade | [`547fnQBty1BYbLVbKkrojSFVuhQ3eZkZW6CkCgJFEdH8vXdcLrdzZLbhrWsmk3CaFoV4fnTvRfnCzzJ4QnFzpdCJ`](https://explorer.solana.com/tx/547fnQBty1BYbLVbKkrojSFVuhQ3eZkZW6CkCgJFEdH8vXdcLrdzZLbhrWsmk3CaFoV4fnTvRfnCzzJ4QnFzpdCJ?cluster=devnet) |
 
-Vault PDA `6iooXGZbpj14jzQYkh7gAA9AQrFyFGDnFd1ETayY4Hha`, owner `Cm939XmAn6AaszeKBxm9iRHgg7jtZsg3NMin9Jx3zdnh` (throwaway, devnet).
-All five are on Explorer with `?cluster=devnet`.
+## Evidence and limits
 
-## Honesty notes for captions and description
-
-- Devnet only, test SOL. Mainnet is deferred until a paid human audit; shot 18 says so.
-- Shot 16 states no score. It says what `docs/SECURITY_REVIEW.md` records: an AI-assisted internal review and an independent
-  AI audit found no Critical, High or Medium issues; one Low and the Info items were fixed or documented. It is not a paid
-  human audit, and the caption says so in the same line.
-- The close in shot 14 uses the app's "Close the settled vault" card (commit 3d2a004, deployed 2026-12-16), which calls the
-  program's existing `close_settled` instruction. No program change.
-- The 90-second timer is a demo setting (`MIN_INTERVAL_SECS = 60` in the program); a real vault uses days or months.
-
+- Shots 03 through 17 use the [live app](https://heirloom-nine-gray.vercel.app) with four disposable devnet wallets. Setup funding uses Add test SOL. The linked view opens in the same recording browser. The copied URL contains a public owner address.
+- The owner needs a human-funded Circle faucet transfer. The deposit is 4 devnet USDC. Heir B claims USDC before the last SOL payout so both assets are paid at settlement.
+- The timer uses the demo settings of 90 seconds plus 30 seconds of grace. The accelerated footage begins after the signed check-in returns. Review shots omit network waits. Claude supplies the explanations and has no signing key.
+- Shot 18 shows the program upgrade, separate from these wallet transactions. See [deployment facts](../docs/SECURITY_REVIEW.md#deployment-facts) for the matching hashes and test runs. A fresh-clone rebuild was not repeated for this upgrade.
+- The [Phantom run](../docs/WALLET_TEST.md#result) was a separate owner test on 2026-12-21. The demo heirs claimed. There was no separate heartbeat in that test. The [grant record](../docs/GRANT.md) covers the relay and review scope. Mainnet awaits a paid human audit. This prototype is not a legal will.

@@ -1,341 +1,472 @@
-// Records the page-only clips for the Heirloom demo video with Playwright's recordVideo
-// (bundled Chromium, headless). Only the page is captured: no desktop, no terminal, no wallet popups.
-//
-//   node video-kit/record.mjs flow       # the whole vault life on the live devnet app, one continuous take
-//   node video-kit/record.mjs explorer   # Solana Explorer pages for the flow's transactions
-//   node video-kit/record.mjs docs       # the public repo: verified build hash and test evidence
-//   node video-kit/record.mjs cards      # title, architecture, scope and end cards (cards/*.html)
-//
-// The four demo wallets are throwaway devnet keypairs made for the video and kept in
-// raw/personas.json (gitignored). They are handed to the app the same way the app stores its
-// own demo wallets (localStorage), so the page signs exactly as it does for any visitor.
-// Nothing secret is printed or shown; only public addresses and signatures reach the logs.
-//
-// Each take writes raw/<take>.webm and raw/<take>.marks.json (seconds from the start of the
-// recording). cut.mjs turns them into numbered mp4 clips.
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+// Page-only capture. One real vault lifecycle, independent Explorer and card takes.
+// Completed marks survive a failed pass. Never replay an ambiguous signature.
 import { chromium } from 'playwright';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 
-const KIT = path.dirname(fileURLToPath(import.meta.url));
-const RAW = path.join(KIT, 'raw');
-const APP = 'https://heirloom-nine-gray.vercel.app';
-const SIZE = { width: 1920, height: 1080 };
-const ZOOM = Number(process.env.KIT_ZOOM || 1.3);
-// The security review result shown on the "checked" card, worded as the repo records it
-// (docs/SECURITY_REVIEW.md): no score, AI-assisted, not a paid human audit, devnet only.
-const SCORE = {
-  title: 'No Critical, High or Medium',
-  text: 'An AI-assisted internal review and an independent AI audit. One Low and the Info items fixed or documented. Not a paid human audit; devnet only.',
+const kit = path.dirname(fileURLToPath(import.meta.url));
+const raw = path.join(kit, 'raw/daybreak');
+const app = 'https://heirloom-nine-gray.vercel.app';
+const size = { width: 1920, height: 1080 };
+const key = 'heirloom.personas.v1';
+const plan = JSON.parse(await readFile(path.join(kit, 'plan.json')));
+const takes = [...new Set(plan.map(row => row[1])), 'cover'];
+const [take, ...flags] = process.argv.slice(2);
+if (!takes.includes(take) || flags.some(f => take !== 'usdc' || !['--skip-usdc', '--fresh'].includes(f))) {
+  throw Error('Usage: node video-kit/record.mjs ' + takes.join('|') + ' [usdc only: --skip-usdc --fresh]');
+}
+await mkdir(raw, { recursive: true });
+const file = suffix => path.join(raw, take + '.' + suffix + '.json');
+const read = async p => {
+  try { return JSON.parse(await readFile(p, 'utf8')); }
+  catch (e) { if (e.code !== 'ENOENT') throw e; }
 };
-
-// A visible pointer so viewers can follow each click. Purely visual, drawn by the recorder.
-const POINTER = () => {
-  addEventListener('DOMContentLoaded', () => {
-    const dot = document.createElement('div');
-    Object.assign(dot.style, {
-      position: 'fixed', left: '960px', top: '700px', width: '28px', height: '28px', borderRadius: '50%',
-      border: '3px solid #2b1d16', background: 'rgba(240, 128, 96, 0.42)', zIndex: 2147483647, opacity: '0',
-      pointerEvents: 'none', transform: 'translate(-50%, -50%)',
-      transition: 'left .6s cubic-bezier(.65,0,.35,1), top .6s cubic-bezier(.65,0,.35,1), width .12s, height .12s',
-    });
-    document.documentElement.append(dot);
-    window.__moveCursor = (x, y) => { dot.style.opacity = '1'; dot.style.left = `${x}px`; dot.style.top = `${y}px`; };
-    window.__pressCursor = (down) => { dot.style.width = dot.style.height = down ? '18px' : '28px'; };
-    window.__hideCursor = () => { dot.style.opacity = '0'; };
+async function save(p, value) {
+  await writeFile(p + '.tmp', JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  await rename(p + '.tmp', p);
+}
+const skip = flags.includes('--skip-usdc');
+const prior = take === 'usdc' && !flags.includes('--fresh') && await read(file('progress'));
+const state = prior && !prior.complete ? prior : {
+  id: randomUUID(), marks: [], sigs: {}, skip, complete: false,
+};
+if (state.pending) throw Error('Unresolved send at ' + state.pending + '. Check devnet before a fresh take. See RUN.md.');
+if (state.skip !== skip && (state.sigs.deposit || state.marks.some(m => m.label === 'empty.owner')))
+  throw Error('Resume with the original --skip-usdc setting or start --fresh.');
+state.skip = skip;
+const storage = path.join(raw, state.id + '.wallets.json');
+const videoName = take + '-' + randomUUID() + '.webm';
+const wait = ms => page.waitForTimeout(ms);
+let page, browser, context, t0;
+let step = 'launch', target = 'Playwright bundled Chromium';
+async function checkpoint() {
+  // The activity list can expose abbreviated links beyond the current toast.
+  // Keep their full public signatures, including earlier attempts after a resume.
+  if (page && take === 'usdc' && !page.isClosed() && !state.pending) {
+    const links = await page.getByRole('link').evaluateAll(els =>
+      els.map(a => a.href).filter(href => href.startsWith('https://explorer.solana.com/tx/')));
+    for (const href of links) {
+      const sig = txFrom(href);
+      if (!Object.values(state.sigs).includes(sig)) state.sigs['activity ' + sig.slice(0, 12)] = sig;
+    }
+  }
+  await save(file('progress'), state);
+}
+function at(name, locator) {
+  step = name;
+  target = String(locator);
+  console.log('  ' + name + ' | ' + target);
+}
+function mark(label) {
+  const m = { label, at: (performance.now() - t0) / 1000, file: videoName };
+  state.marks = state.marks.filter(x => x.label !== label);
+  state.marks.push(m);
+  console.log('  ' + m.at.toFixed(2) + 's ' + label);
+}
+const has = label => state.marks.some(m => m.label === label);
+const duration = label => {
+  for (const [, source, ranges, alt] of plan) {
+    if (source !== take) continue;
+    const part = (skip && alt || ranges).find(([start]) => start === label);
+    if (part) return part[1] * 1000;
+  }
+  throw Error('Unplanned hold ' + label);
+};
+async function hold(label) {
+  await wait(550);
+  mark(label);
+  await wait(duration(label) + 550);
+}
+const button = (name, root = page) => root.getByRole('button', { name, exact: true });
+const heading = name => page.getByRole('heading', { name, exact: true });
+const label = name => page.getByLabel(name, { exact: true });
+const phase = name => page.locator('.status[data-phase="' + name + '"]');
+const ownerSheet = () => page.locator('[data-usdc="owner"]');
+const heirSheet = () => page.locator('[data-usdc="heir"]');
+const vault = () => page.getByRole('region', { name: 'Vault', exact: true });
+const banner = () => page.getByRole('banner');
+const err = () => page.locator('.error:visible, [data-usdc="unsupported"], [data-close="held"], [data-fee], .sim-fail').first();
+async function see(name, loc, timeout = 120000) {
+  at(name, loc);
+  const watch = take === 'usdc' && !name.startsWith('load-') && !name.endsWith('-receipt');
+  await (watch ? loc.or(err()).first() : loc).waitFor({ timeout });
+  if (watch && await err().isVisible()) throw Error((await err().innerText()).slice(0, 240));
+  await loc.waitFor({ timeout: 3000 });
+  return loc;
+}
+async function frame(loc, block = 'center') {
+  target = String(loc);
+  await loc.evaluate((el, block) => el.scrollIntoView({ block, behavior: 'instant' }), block);
+  await wait(400);
+}
+async function top() {
+  await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  await wait(450);
+}
+async function role(name) {
+  const group = page.getByRole('group', { name: 'Act as' });
+  const b = button(name, group);
+  at('select-' + name, b);
+  if (await b.getAttribute('aria-pressed') !== 'true') await b.click();
+  await see('role-' + name, group.getByRole('button', { name, exact: true, pressed: true }));
+  await top();
+}
+const txFrom = href => {
+  const u = new URL(href);
+  if (u.origin !== 'https://explorer.solana.com' || u.search !== '?cluster=devnet' ||
+      !/^\/tx\/[1-9A-HJ-NP-Za-km-z]{85,90}$/.test(u.pathname)) throw Error('Unexpected devnet transaction URL');
+  return u.pathname.slice(4);
+};
+async function receipt(action, message) {
+  const toast = page.getByRole('status').filter({ has: button('Dismiss notification') });
+  const success = toast.filter({ hasText: message });
+  const failure = toast.filter({ hasNotText: /Requesting test SOL/ });
+  const reviewError = page.getByRole('region', { name: /^Review: / }).locator('.error');
+  await see(action + '-receipt', failure.or(reviewError).first(), 180000);
+  if (await reviewError.isVisible()) throw Error(await reviewError.innerText());
+  if (!await success.isVisible()) throw Error('Expected ' + message + ', got ' + await toast.innerText());
+  const link = success.getByRole('link', { name: 'View on Explorer' });
+  at(action + '-signature', link);
+  state.sigs[action] = txFrom(await link.getAttribute('href'));
+  delete state.pending;
+  console.log(action, state.sigs[action]);
+  await save(file('progress'), state);
+  await wait(1100);
+  if (await toast.isVisible()) await button('Dismiss notification', toast).click();
+}
+async function fund(name) {
+  await role(name);
+  const amount = banner().getByText(/^[\d,.]+ SOL$/);
+  await see('load-balance-' + name, amount);
+  const minimum = name === 'Owner' ? 0.21 : 0.01;
+  if (parseFloat(await amount.innerText()) >= minimum) return;
+  const add = button('Add test SOL');
+  at('fund-' + name, add);
+  await add.click();
+  await receipt('faucet ' + name, 'Sent 0.3 test SOL');
+  at('balance-' + name, amount);
+  await page.waitForFunction(([el, min]) => parseFloat(el.textContent) >= min,
+    [await amount.elementHandle(), minimum], { timeout: 150000, polling: 750 });
+}
+async function review(action, open, confirm, message) {
+  const launch = await see(action + '-review', button(open));
+  await launch.click();
+  const review = await see(action + '-card', page.getByRole('region', { name: /^Review: / }));
+  if (action === 'create') await hold('create.open');
+  const sim = await see(action + '-simulation', review.getByText('would succeed'));
+  await see(action + '-explanation', review.locator('.ai p:not(.error)'));
+  const sign = await see(action + '-sign', button(confirm, review));
+  // Frame the simulation and signature together above the caption band when possible.
+  await sign.evaluate(el => {
+    // Room to scroll a long review clear of the caption band; adds empty space only.
+    document.body.style.paddingBottom = '220px';
+    const b = el.getBoundingClientRect();
+    scrollBy({ top: b.bottom - 855, behavior: 'instant' });
   });
-};
-
-class Take {
-  constructor(name) {
-    this.name = name;
-    this.marks = [];
-    this.extra = {};
-  }
-
-  async open({ zoom = ZOOM, init = [] } = {}) {
-    await mkdir(path.join(RAW, this.name), { recursive: true });
-    this.browser = await chromium.launch({ headless: true });
-    this.context = await this.browser.newContext({ viewport: SIZE, deviceScaleFactor: 1, recordVideo: { dir: path.join(RAW, this.name), size: SIZE } });
-    await this.context.addInitScript(POINTER);
-    if (zoom !== 1) await this.context.addInitScript((z) => addEventListener('DOMContentLoaded', () => { document.body.style.zoom = String(z); }), zoom);
-    for (const [fn, arg] of init) await this.context.addInitScript(fn, arg);
-    this.page = await this.context.newPage();
-    this.t0 = Date.now();
-    return this.page;
-  }
-
-  mark(label) {
-    const at = Number(((Date.now() - this.t0) / 1000).toFixed(2));
-    this.marks.push({ label, at });
-    console.log(`  [${at.toFixed(1)}s] ${label}`);
-  }
-
-  async close() {
-    const video = this.page.video();
-    await this.context.close();
-    await rename(await video.path(), path.join(RAW, `${this.name}.webm`));
-    await this.browser.close();
-    await rm(path.join(RAW, this.name), { recursive: true, force: true });
-    await writeFile(path.join(RAW, `${this.name}.marks.json`), JSON.stringify({ marks: this.marks, extra: this.extra }, null, 2));
-  }
+  await wait(450);
+  const box = await sign.boundingBox();
+  if (!box || box.y < 0 || box.y + box.height > 940) throw Error('Signature outside safe area');
+  if (action === 'create' && (await sim.boundingBox()).y < 0) throw Error('Explanation pushed simulation out of frame');
+  mark(action + '.ready');
+  await wait(duration(action + '.ready') - 950);
+  await sign.hover();
+  await wait(350);
+  state.pending = action;
+  await checkpoint();
+  await sign.click();
+  mark(action + '.signed');
+  await receipt(action, message);
 }
-
-const wait = (page, ms) => page.waitForTimeout(ms);
-
-async function center(page, locator) {
-  await locator.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
-  await wait(page, 700);
-}
-
-async function glide(page, locator, { click = true, scroll = true } = {}) {
-  if (scroll) await locator.scrollIntoViewIfNeeded();
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('element not visible');
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.evaluate(([cx, cy]) => window.__moveCursor?.(cx, cy), [x, y]);
-  await wait(page, 700);
-  await page.mouse.move(x, y);
-  if (click) {
-    await page.evaluate(() => window.__pressCursor?.(true));
-    await page.mouse.click(x, y);
-    await page.evaluate(() => window.__pressCursor?.(false)).catch(() => {});
+async function setup() {
+  for (const name of ['Owner', 'Heir A', 'Heir B', 'Guardian']) await fund(name);
+  await role('Owner');
+  await see('setup', heading('Set up your vault'));
+  const shares = label('Share %');
+  for (const [input, expected] of [[shares.first(),'60'],[shares.nth(1),'40'],[label('SOL to lock now'),'0.2'],
+    [page.getByRole('combobox', { name: 'Check in every' }),'90'],[page.getByRole('combobox', { name: 'Grace period' }),'30']]) {
+    at('setup-defaults', input);
+    if (await input.inputValue() !== expected) throw Error('Expected ' + expected);
   }
+  await top();
+  mark('setup');
+  await wait(2400);
+  await shares.first().focus();
+  await wait(1700);
+  await shares.nth(1).focus();
+  await wait(1700);
+  await label('SOL to lock now').focus();
+  await wait(2700);
+  await review('create','Review with Claude','Sign and create vault','Vault created');
 }
-
-// The pointer rests in the empty left margin so it never covers what the page says.
-const park = (page) => page.evaluate(() => window.__moveCursor?.(150, 960)).catch(() => {});
-
-async function toastSig(page, text) {
-  const toast = page.locator('.toast', { hasText: text });
-  await toast.waitFor({ timeout: 90_000 });
-  const href = await toast.locator('a').getAttribute('href');
-  return href.match(/\/tx\/([1-9A-HJ-NP-Za-km-z]+)/)[1];
-}
-
-// Opens a Review card, waits for the on-chain simulation and Claude's explanation, then signs.
-async function reviewAndSign(take, page, { open, confirm, toast, label }) {
-  await glide(page, page.getByRole('button', { name: open, exact: true }));
-  take.mark(`${label}: review opened`);
-  const card = page.locator('.review');
-  await card.waitFor();
-  await center(page, card);
-  await park(page);
-  await card.locator('.sim-ok').waitFor({ timeout: 60_000 });
-  take.mark(`${label}: simulation ok`);
-  await card.locator('.ai p:not(.error)').waitFor({ timeout: 90_000 });
-  take.mark(`${label}: Claude explained`);
-  await center(page, card);
-  await wait(page, 4500);
-  await glide(page, card.getByRole('button', { name: confirm }));
-  take.mark(`${label}: signed`);
-  const sig = await toastSig(page, toast);
-  take.mark(`${label}: confirmed`);
-  return sig;
-}
-
-async function flow() {
-  const seeds = await readFile(path.join(RAW, 'personas.json'), 'utf8');
-  const take = new Take('flow');
-  const page = await take.open({ init: [[(s) => localStorage.setItem('heirloom.personas.v1', s), seeds]] });
-  const sigs = {};
-  await page.goto(APP, { waitUntil: 'networkidle' });
-  await page.getByText('Set up your vault').waitFor({ timeout: 60_000 });
-  await wait(page, 1500);
-  take.mark('owner: empty vault');
-  await wait(page, 2500);
-
-  // 1. Owner funds the demo wallet from the app's devnet faucet (skipped when a retake's wallet is already funded).
-  const balText = await page.locator('.account .mono').nth(1).innerText();
-  if (parseFloat(balText) < 0.2) {
-    await glide(page, page.getByRole('button', { name: 'Add test SOL' }));
-    take.mark('faucet clicked');
-    sigs.faucet = await toastSig(page, 'Sent 0.3 test SOL');
-    await page.locator('.account .mono', { hasText: /^0\.[1-9]/ }).waitFor({ timeout: 60_000 }).catch(() => {});
+async function deposit() {
+  const sheet = await see('load-usdc', ownerSheet());
+  // UsdcOwner renders the vault first and the wallet second in its facts list.
+  const wallet = sheet.getByRole('definition').nth(1);
+  const balance = sheet.getByRole('definition').first();
+  if (!state.sigs.deposit) {
+    await frame(sheet);
+    if (skip) {
+      at('zero-usdc', wallet);
+      if (await wallet.innerText() !== '0 USDC' || await balance.innerText() !== '0 USDC')
+        throw Error('--skip-usdc requires zero USDC in wallet and vault');
+      await hold('empty.owner');
+      return;
+    }
+    const amount = await see('deposit-amount', sheet.getByLabel('Amount in USDC'));
+    await amount.fill('4');
+    at('circle-wait', wallet);
+    console.log('Circle faucet | Solana Devnet | send at least 4 USDC to', state.owner);
+    // The owner sheet refreshes its own on-chain reading every five seconds.
+    const deadline = Date.now() + 600000;
+    while (true) {
+      const value = await wallet.innerText({ timeout: 5000 });
+      console.log('In your wallet:', value);
+      if (parseFloat(value.replaceAll(',', '')) >= 4) break;
+      if (Date.now() >= deadline) throw Error('No 4 USDC within ten minutes. Resume with the same address.');
+      await wait(Math.min(5000, deadline - Date.now()));
+    }
+    await see('deposit-enabled', button('Deposit USDC'));
+    if (await balance.innerText() !== '0 USDC') throw Error('Unexpected USDC already in vault');
+    await frame(sheet);
+    await hold('deposit.sheet');
+    await review('deposit','Deposit USDC','Sign USDC deposit','Done');
   }
-  take.mark('funded');
-  await park(page);
-  await wait(page, 2000);
-
-  // 2. Name the heirs and their shares (the form starts with Heir A 60% and Heir B 40%).
-  for (const label of ['Heir 1 address', 'Heir 2 address']) await glide(page, page.getByLabel(label), { click: false });
-  await glide(page, page.getByLabel('Share %').first(), { click: false });
-  await glide(page, page.getByLabel('Check in every'), { click: false });
-  await glide(page, page.getByLabel('SOL to lock now'), { click: false });
-  take.mark('form shown');
-  sigs.initialize = await reviewAndSign(take, page, { open: 'Review with Claude', confirm: 'Sign and create vault', toast: 'Vault created', label: 'create' });
-  await page.locator('.deed .status[data-phase="active"]').waitFor({ timeout: 60_000 });
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-  await park(page);
-  take.mark('vault sealed, countdown running');
-
-  // 3. Check-in with Claude. Let the clock run down a little first, so the reset is visible.
-  const thread = page.locator('.thread .card[data-from="assistant"]');
-  await thread.first().waitFor({ timeout: 90_000 });
-  const vaultMade = Date.now();
-  while (Date.now() - vaultMade < 30_000) await wait(page, 1000);
-  await center(page, page.locator('.thread'));
-  take.mark('claude nudge');
-  await wait(page, 3500);
-  const reply = page.getByLabel('Reply to Claude');
-  await glide(page, reply);
-  await reply.pressSequentially('All good, just a busy week.', { delay: 45 });
-  await glide(page, page.getByRole('button', { name: 'Send', exact: true }));
-  take.mark('owner replied');
-  await park(page);
-  await thread.nth(1).waitFor({ timeout: 90_000 });
-  take.mark('claude answered');
-  await wait(page, 4000);
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-  await wait(page, 1200);
-  take.extra.beforeCheckIn = await page.locator('.deed .count').innerText();
-  sigs.heartbeat = await reviewAndSign(take, page, { open: 'Sign check-in', confirm: 'Sign check-in', toast: 'Checked in', label: 'check-in' });
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-  await park(page);
-  await wait(page, 6000);
-  take.extra.afterCheckIn = await page.locator('.deed .count').innerText();
-  take.mark('timer reset');
-
-  // 4. The owner goes quiet. Interval (90 s) and grace (30 s) run out; this stretch is sped up in the cut.
-  await page.locator('.deed .status[data-phase="grace"]').waitFor({ timeout: 200_000 });
-  take.mark('grace period');
-  await page.locator('.deed .status[data-phase="claimable"]').waitFor({ timeout: 200_000 });
-  take.mark('unlocked for heirs');
-  await wait(page, 4000);
-
-  // 5. Heir A claims 60%: the first claim freezes the pot.
-  await glide(page, page.locator('.groove button', { hasText: 'Heir A' }));
-  await page.getByText('Your share is ready').waitFor({ timeout: 60_000 });
-  await park(page);
-  take.mark('heir A view');
-  await wait(page, 3000);
-  sigs.claimA = await reviewAndSign(take, page, { open: 'Review claim with Claude', confirm: 'Sign and claim', toast: 'Share claimed', label: 'heir A claim' });
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-  await page.locator('.seal', { hasText: 'Claiming' }).waitFor({ timeout: 60_000 });
-  await park(page);
-  take.mark('claiming');
-  await wait(page, 4000);
-
-  // 6. Heir B claims last: the vault settles.
-  await glide(page, page.locator('.groove button', { hasText: 'Heir B' }));
-  await page.getByText('Your share is ready').waitFor({ timeout: 60_000 });
-  await park(page);
-  take.mark('heir B view');
-  await wait(page, 2500);
-  sigs.claimB = await reviewAndSign(take, page, { open: 'Review claim with Claude', confirm: 'Sign and claim', toast: 'Share claimed', label: 'heir B claim' });
-  await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-  await page.locator('.seal', { hasText: 'Settled' }).waitFor({ timeout: 60_000 });
-  await park(page);
-  take.mark('settled');
-  await wait(page, 5000);
-
-  // 7. Back to the owner's view of the settled vault.
-  await glide(page, page.locator('.groove button', { hasText: 'Owner' }));
-  await park(page);
-  take.mark('owner view settled');
-  await wait(page, 2500);
-  const close = page.getByRole('button', { name: 'Review close with Claude' });
-  if (await close.count()) {
-    sigs.closeSettled = await reviewAndSign(take, page, { open: 'Review close with Claude', confirm: 'Sign and close', toast: 'Vault closed', label: 'close' });
-    await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
-    await page.getByText('No vault yet').waitFor({ timeout: 60_000 });
-    await park(page);
-    take.mark('vault closed');
-  }
-  await wait(page, 6000);
-  take.mark('end');
-  take.extra.sigs = sigs;
-  await take.close();
-  await writeFile(path.join(RAW, 'flow.sigs.json'), JSON.stringify(sigs, null, 2));
-  console.log(sigs);
+  await see('deposit-balance', balance.filter({ hasText: /^4 USDC$/ }));
+  await frame(sheet);
+  await hold('deposited');
 }
-
+async function clock() {
+  await role('Owner');
+  await see('checkin-prompt', page.locator('[data-from="assistant"]').first());
+  await hold('checkin.sheet');
+  const action = 'checkin';
+  // A resumed clock needs a new heartbeat. Preserve any earlier signature in the activity log.
+  if (state.sigs.checkin) state.sigs['earlier check-in ' + state.marks.length + '-' + state.sigs.checkin.slice(0,6)] = state.sigs.checkin;
+  await review(action,'Sign check-in','Sign check-in','Checked in');
+  const rail = vault().getByRole('progressbar', { name: 'Time elapsed toward unlock' });
+  await see('timer-reset', phase('active'));
+  at('timer-reset', rail);
+  await page.waitForFunction(el => el.isConnected && Number(el.getAttribute('aria-valuenow')) < 12,
+    await rail.elementHandle(), { timeout: 20000 });
+  await top();
+  await hold('reset');
+  const sun = await see('sunrise', vault().locator('.sun'));
+  const high = await sun.boundingBox();
+  mark('sun');
+  await see('grace', phase('grace'), 180000);
+  mark('due');
+  if ((await sun.boundingBox()).y <= high.y) throw Error('Sun did not descend');
+  await see('unlock', phase('claimable'), 120000);
+  mark('gold');
+  for (const pct of ['60%', '40%']) await see('bands', vault().locator('.bands').getByText(pct, { exact: true }));
+  await wait(6800);
+}
+async function link() {
+  await role('Owner');
+  await see('link-unlocked', phase('claimable'));
+  const copy = await see('copy', button('Copy heir link'));
+  mark('copy');
+  await wait(1350);
+  await copy.click();
+  const manual = label('Copy this heir link manually');
+  const copied = page.getByText('Heir link copied', { exact: true });
+  await see('copy-result', copied.or(manual), 10000);
+  const href = await manual.isVisible() ? await manual.inputValue() : await page.evaluate(() => navigator.clipboard.readText());
+  if (href !== app + '/?owner=' + state.owner) throw Error('Copied link does not match owner');
+  await wait(3050);
+  at('open-link', href);
+  await page.goto(href, { waitUntil: 'domcontentloaded' });
+  await see('load-link', page.getByText('Opened from a link. Confirm this address with the owner.'));
+  await see('linked-heir', page.getByRole('button', { name: 'Heir A', pressed: true }));
+  await see('linked-vault', heading('Your share is ready'));
+  await see('linked-gold', phase('claimable'));
+  await hold('linked');
+}
+async function claim(id, token) {
+  const action = (token ? 'token' : 'sol') + id;
+  const result = token ? 'received' + id : id === 'A' ? 'paidA' : 'settled';
+  if (has(result)) return;
+  await role('Heir ' + id);
+  if (!state.sigs[action]) {
+    const ready = await see(action + '-ready', heading(token ? 'Your USDC share is ready' : 'Your share is ready'));
+    if (token && id === 'A') await frame(heirSheet());
+    else if (token) await top();
+    else await frame(ready, 'center');
+    await hold(action + '.sheet');
+    if (token) await review(action,'Review USDC claim with Claude','Sign and claim USDC','USDC claimed');
+    else await review(action,'Review claim with Claude','Sign and claim','Share claimed');
+  }
+  if (token) {
+    await see(action + '-claimed', heading('You have claimed your USDC'));
+    await frame(heirSheet());
+  } else {
+    await see(action + '-paid', phase(id === 'A' ? 'claiming' : 'settled'));
+    await top();
+  }
+  await hold(result);
+  await checkpoint();
+}
+async function lifecycle() {
+  at('load-app', app);
+  await page.goto(app, { waitUntil: 'domcontentloaded' });
+  const account = await see('load-owner', banner().getByRole('link'));
+  const url = new URL(await account.getAttribute('href'));
+  const address = url.pathname.split('/').pop();
+  if (url.origin !== 'https://explorer.solana.com' || url.search !== '?cluster=devnet' ||
+      !/^\/address\/[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(url.pathname) || (state.owner && address !== state.owner))
+    throw Error('Expected matching devnet demo owner');
+  console.log('Owner | Solana Devnet |', address);
+  state.owner = address;
+  if (!await read(storage)) {
+    const seeds = await page.evaluate(k => localStorage.getItem(k), key);
+    if (!seeds || Object.keys(JSON.parse(seeds)).length !== 4) throw Error('Demo storage unavailable');
+    await save(storage, JSON.parse(seeds));
+  }
+  await checkpoint();
+  await see('load-vault', state.sigs.close || !state.sigs.create ? heading('Set up your vault') : vault());
+  if (!state.sigs.create) await setup();
+  if (!has('sealed')) {
+    if (prior && await vault().isVisible() && !await phase('active').isVisible()) {
+      throw Error('Missed the sealed state before checkpoint. Retake with --fresh.');
+    }
+    await see('sealed', phase('active'));
+    await top();
+    await hold('sealed');
+    await checkpoint();
+  }
+  if (!has(skip ? 'empty.owner' : 'deposited')) {
+    await deposit();
+    await checkpoint();
+  }
+  if (!has('gold')) {
+    await clock();
+    await checkpoint();
+  }
+  if (!has('linked')) {
+    await link();
+    await checkpoint();
+  }
+  await claim('A', false);
+  if (skip) {
+    if (!has('empty.heir')) {
+      await role('Heir A');
+      await see('empty-heir', heading('No USDC in this vault'));
+      await frame(heirSheet());
+      await hold('empty.heir');
+      await checkpoint();
+    }
+    if (!has('second')) {
+      await role('Heir B');
+      await see('second-heir', heading('Your share is ready'));
+      await hold('second');
+      await checkpoint();
+    }
+  } else {
+    await claim('A', true);
+    await claim('B', true);
+  }
+  await claim('B', false);
+  if (!state.sigs.close) {
+    await role('Owner');
+    const close = await see('close-panel', heading('Close the settled vault'));
+    await frame(close);
+    await hold('close.sheet');
+    await review('close','Review close with Claude','Sign and close','Vault closed');
+  }
+  await see('closed', page.getByText('No vault yet', { exact: true }));
+  await top();
+  await hold('closed');
+  await checkpoint();
+}
 async function explorer() {
-  const sigs = JSON.parse(await readFile(path.join(RAW, 'flow.sigs.json'), 'utf8'));
-  const take = new Take('explorer');
-  const page = await take.open({ zoom: 1.25 });
-  const shots = [
-    ['initialize', sigs.initialize],
-    ['heartbeat', sigs.heartbeat],
-    ['claimB', sigs.claimB],
-    ...(sigs.closeSettled ? [['closeSettled', sigs.closeSettled]] : []),
-  ];
-  for (const [label, sig] of shots) {
-    await page.goto(`https://explorer.solana.com/tx/${sig}?cluster=devnet`, { waitUntil: 'domcontentloaded' });
-    await page.getByText(/Success|Finalized|Confirmed/).first().waitFor({ timeout: 60_000 });
-    await wait(page, 2500);
-    take.mark(`${label}: top`);
-    await wait(page, 3500);
-    // Open "What this transaction does" and bring the decoded Heirloom instruction into view.
-    const what = page.getByText('What this transaction does').first();
-    if (await what.count()) {
-      await glide(page, what);
-      await wait(page, 1200);
-      await page.evaluate(() => scrollBy({ top: 420, behavior: 'smooth' }));
-      await park(page);
-      await wait(page, 1200);
-    }
-    take.mark(`${label}: detail`);
-    await wait(page, 4000);
-  }
-  take.mark('end');
-  await take.close();
+  const grant = await readFile(path.join(kit, '../docs/GRANT.md'), 'utf8');
+  const href = grant.match(/\(https:\/\/explorer\.solana\.com\/tx\/[^)]+\)/)?.[0].slice(1,-1);
+  state.sigs.upgrade = txFrom(href);
+  at('upgrade', href);
+  await page.goto(href, { waitUntil: 'domcontentloaded' });
+  await see('explorer-success', page.getByText(/^(Success|Successful)$/i).first());
+  await page.evaluate(() => document.fonts.ready.then(() => true));
+  await wait(1800);
+  await hold('upgrade');
 }
-
-async function docs() {
-  const take = new Take('docs');
-  const page = await take.open({ zoom: 1.2 });
-  await page.goto('https://github.com/seunghyeon1004/heirloom/blob/main/docs/SECURITY_REVIEW.md', { waitUntil: 'domcontentloaded' });
-  const facts = page.getByRole('heading', { name: 'Deployment facts' }).first();
-  await facts.waitFor({ timeout: 60_000 });
-  await facts.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await wait(page, 1500);
-  take.mark('deployment facts');
-  await wait(page, 5000);
-  // A soft highlight on the three equal hashes, so the eye finds them. The page text is unchanged.
-  await page.evaluate(() => {
-    for (const td of document.querySelectorAll('td')) {
-      if (/^c63f163e/.test(td.textContent.trim())) td.parentElement.style.background = 'rgba(240, 128, 96, 0.18)';
+async function card() {
+  const folder = path.join(kit, 'cards');
+  const htmlFile = path.join(folder, take.replace(/^card-/, '') + '.html');
+  at('card', htmlFile);
+  // Inline only the local title-card assets so file-origin font restrictions
+  // cannot silently change a face. Live app and Explorer pages are untouched.
+  let css = await readFile(path.join(folder, 'card.css'), 'utf8');
+  const tokens = await readFile(path.join(kit, '../app/src/app/tokens.css'), 'utf8');
+  css = css.replace(/^@import [^;]+;/, tokens);
+  for (const [,font] of css.matchAll(/url\("([^"]+\.woff2)"\)/g)) {
+    const bytes = await readFile(path.resolve(folder, font));
+    css = css.replace(font, 'data:font/woff2;base64,' + bytes.toString('base64'));
+  }
+  const waves = await readFile(path.join(folder, 'horizon.js'), 'utf8');
+  const html = (await readFile(htmlFile, 'utf8'))
+    .replace('<link rel="stylesheet" href="card.css">', () => '<style>' + css + '</style>')
+    .replace('<script src="horizon.js"></script>', () => '<script>' + waves + '</script>');
+  await page.setContent(html);
+  at('fonts-and-layout', 'main');
+  await page.evaluate(async () => {
+    for (const name of ['Instrument Serif','DM Sans','Geist Mono']) {
+      if (!(await document.fonts.load('400 42px "' + name + '"')).length) throw Error('Missing ' + name);
+    }
+    await document.fonts.ready;
+    if (document.body.classList.contains('sky') && !document.querySelector('svg path'))
+      throw Error('Missing horizon artwork');
+    for (const el of document.querySelectorAll('main > *')) {
+      const r = el.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > 930 || r.left < 0 || r.right > 1920 || el.scrollWidth > el.clientWidth + 2)
+        throw Error('Card overflow: ' + el.tagName);
     }
   });
-  const hash = page.getByText('Verified build hash').first();
-  await hash.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'smooth' }));
-  take.mark('hash rows');
-  await wait(page, 5000);
-  const findings = page.getByRole('heading', { name: 'Findings' }).first();
-  await findings.evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  take.mark('findings');
-  await wait(page, 6000);
-  take.mark('end');
-  await take.close();
+  await wait(500);
+  if (take === 'cover') {
+    await page.screenshot({ path: path.join(raw, 'cover.png') });
+    await rename(path.join(raw, 'cover.png'), path.join(kit, 'cover.png'));
+  } else await hold('loaded');
 }
 
-async function cards() {
-  for (const name of ['problem', 'idea', 'architecture', 'checked', 'scope', 'end']) {
-    const take = new Take(`card-${name}`);
-    const page = await take.open({ zoom: 1 });
-    // Cards are plain HTML; the diagram card gets architecture.svg inlined so it uses the card fonts.
-    let html = await readFile(path.join(KIT, 'cards', `${name}.html`), 'utf8');
-    html = html.replace('<!--SVG-->', await readFile(path.join(KIT, 'architecture.svg'), 'utf8'))
-      .replace('href="card.css"', `href="file://${path.join(KIT, 'cards', 'card.css')}"`)
-      .replace('{{SCORE}}', SCORE.title).replace('{{SCORE_TEXT}}', SCORE.text);
-    const built = path.join(RAW, `card-${name}.html`);
-    await writeFile(built, html);
-    await page.goto(`file://${built}`, { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.fonts.ready);
-    take.mark('loaded');
-    await wait(page, 13_000);
-    await take.close();
+// Journal pending sends before clicking. Publish marks only after the WebM closes.
+let passed = false;
+try {
+  browser = await chromium.launch({ headless: true });
+  const seeds = take === 'usdc' && await read(storage);
+  if (state.owner && !seeds) throw Error('Missing demo storage. Use --fresh.');
+  context = await browser.newContext({
+    viewport: size, deviceScaleFactor: 1, locale: 'en-US',
+    ...(take === 'cover' ? {} : { recordVideo: { dir: raw, size } }),
+    ...(seeds ? { storageState: { cookies: [], origins: [{ origin: app, localStorage: [{ name: key, value: JSON.stringify(seeds) }] }] } } : {}),
+  });
+  if (take === 'usdc') await context.grantPermissions(['clipboard-read','clipboard-write'], { origin: app });
+  page = await context.newPage();
+  t0 = performance.now();
+  page.setDefaultTimeout(120000);
+  if (take === 'usdc') await lifecycle();
+  else if (take === 'explorer') await explorer();
+  else await card();
+  passed = true;
+} catch (e) {
+  const png = path.join(kit, 'raw', 'fail-' + take + '-' + step.replace(/[^a-z0-9-]/gi, '-') + '.png');
+  console.error('FAILED', take, step, '|', target, '|', e.message);
+  if (page && !page.isClosed()) {
+    try { await page.screenshot({ path: png, timeout: 10000 }); console.error(png); }
+    catch (error) { console.error('Screenshot unavailable:', error.message); }
   }
+  process.exitCode = 1;
+} finally {
+  const video = page?.video();
+  await context?.close();
+  if (video) await rename(await video.path(), path.join(raw, videoName));
+  await browser?.close();
 }
-
-const takes = { flow, explorer, docs, cards };
-const which = process.argv[2];
-if (!takes[which]) {
-  console.error(`usage: node video-kit/record.mjs ${Object.keys(takes).join('|')}`);
-  process.exit(1);
+if (passed && take !== 'cover') {
+  state.complete = true;
+  await save(file('sigs'), { id: state.id, sigs: state.sigs });
+  await save(file('marks'), { id: state.id, skip, marks: state.marks });
+  await checkpoint();
 }
-await mkdir(RAW, { recursive: true });
-await takes[which]();
+if (passed) console.log('OK', take, take === 'cover' ? 'cover.png' : 'marks + signatures');

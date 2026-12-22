@@ -1,20 +1,21 @@
-# English voiceover, one line per shot. Start each line at its time (m:ss.s); each fits its slot at about 2.5 words a second.
-0:00.0  01-problem.mp4  When someone dies holding crypto, the coins stay behind one private key. Their family has no way in.
-0:08.0  02-idea.mp4  Heirloom is a dead-man's switch on Solana. Check in now and then, or your heirs can claim.
-0:15.0  03-live-app.mp4  The live app on devnet, with a test wallet per role.
-0:20.0  04-name-heirs.mp4  The owner names two heirs, sixty and forty percent, and a short demo timer.
-0:26.0  05-simulate-explain-sign.mp4  Before anything is signed, it is simulated and Claude explains it in plain words. Then the owner signs.
-0:36.0  06-vault-sealed.mp4  The vault is live, and the countdown starts.
-0:41.0  07-explorer-create.mp4  Here is that transaction on Solana Explorer.
-0:47.0  08-checkin-chat.mp4  Claude nudges the owner to check in, but it has no keys. It can't reset the timer itself.
-0:56.0  09-checkin-signed.mp4  One signature from the owner, and the timer starts over.
-1:04.0  10-timer-runs-out.mp4  Now the owner goes quiet. The check-in is missed, the grace period runs out, and the vault unlocks.
-1:12.0  11-heir-a-claims.mp4  Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way.
-1:21.0  12-heir-b-settles.mp4  Heir B claims the rest, and the vault settles.
-1:29.0  13-explorer-last-claim.mp4  Every payout is on chain.
-1:34.0  14-owner-closes.mp4  Finally the owner closes the settled vault, and its rent deposit comes back.
-1:42.0  15-architecture.mp4  Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power.
-1:51.0  16-how-checked.mp4  Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit.
-2:00.0  17-verified-build.mp4  Anyone can check that devnet runs the public code.
-2:06.0  18-honest-scope.mp4  It runs on devnet only. Mainnet waits for a paid human audit.
-2:13.0  19-end.mp4  Try it on devnet. Built under an MLH and Solana microgrant. Thank you.
+0:00  01-question.mp4  If you died tomorrow, could your family reach your crypto?
+0:07  02-heirloom.mp4  Heirloom lets you name heirs and keep control by checking in.
+0:13  03-shares.mp4  Here the owner sets aside test funds for two heirs, split sixty and forty percent.
+0:21  04-before-you-sign.mp4  Before signing, the owner can see where the money will go. The app runs a simulation and Claude explains the result.
+0:33  05-sealed.mp4  The clock shows how long until heirs can claim.
+0:38  06-deposit.mp4  The owner adds four devnet USDC. The deposit also restarts the clock.
+0:48  07-check-in.mp4  A signed check-in buys more time without moving any money. Claude cannot sign it.
+0:56  08-sunset.mp4  This time the owner goes quiet. Watch the sun sink as the deadline approaches.
+1:05  09-grace.mp4  At dusk, the owner still has thirty seconds to check in.
+1:11  10-inheritance.mp4  Now either heir can claim. The bands show how much each receives.
+1:17  11-heir-link.mp4  The owner shares a link. It shows the vault, but only a named heir can claim.
+1:25  12-first-claim.mp4  The first claim fixes the balance used to calculate both heirs’ shares of SOL.
+1:32  13-heir-usdc.mp4  With a separate signature, the same heir collects sixty percent of the test USDC.
+1:40  14-second-heir.mp4  The second heir collects the remaining USDC.
+1:46  15-last-claim.mp4  One last signature pays out the rest of the SOL.
+1:52  16-settled.mp4  The vault settles. Both shares are paid.
+1:57  17-close.mp4  The owner closes the vault in the app and gets the account rent back.
+2:05  18-program.mp4  This upgrade brought USDC to the devnet program.
+2:11  19-evidence.mp4  The team tested the compiled program. Its verified build hash matches the program running on devnet.
+2:20  20-limits.mp4  The owner also tested with Phantom. The relay is off. There has been no human audit.
+2:28  21-credits.mp4  Thank you to MLH and Solana.

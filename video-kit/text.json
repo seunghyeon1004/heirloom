@@ -1,97 +1,28 @@
-[
- [
-  "Title card: \"Crypto dies with its owner.\" A wallet ledger: 4.20 SOL, private key with the owner (struck out), heirs: no key",
-  "Crypto dies with its owner. The heirs have no key.",
-  "When someone dies holding crypto, the coins stay behind one private key. Their family has no way in."
- ],
- [
-  "Title card: Heirloom, a dead-man's switch for SOL, in three steps: lock and name heirs, check in, stop and heirs claim",
-  "Heirloom: check in now and then, or your heirs can claim. A Solana program enforces it.",
-  "Heirloom is a dead-man's switch on Solana. Check in now and then, or your heirs can claim."
- ],
- [
-  "The live app on devnet as the Owner: no vault yet, the four demo roles in the top bar",
-  "The live app on Solana devnet. Throwaway test wallets play each role.",
-  "The live app on devnet, with a test wallet per role."
- ],
- [
-  "Set-up form: Heir A 60%, Heir B 40%, check in every 90 seconds (demo), 30 s grace, guardian, 0.2 SOL",
-  "The owner names two heirs, 60% and 40%, and a 90-second demo timer.",
-  "The owner names two heirs, sixty and forty percent, and a short demo timer."
- ],
- [
-  "Review card: simulation \"would succeed\" with compute units, Claude's plain-words explanation, then Sign and create vault",
-  "Every transaction is simulated, then Claude explains it. Only the owner's signature sends it.",
-  "Before anything is signed, it is simulated and Claude explains it in plain words. Then the owner signs."
- ],
- [
-  "The deed: Sealed, countdown running, the heirs ledger and 0.2 SOL in the vault",
-  "Vault created. 0.2 test SOL locked. The countdown runs.",
-  "The vault is live, and the countdown starts."
- ],
- [
-  "Solana Explorer: the create transaction, Success, Heirloom program logs",
-  "The same transaction on Solana Explorer (devnet).",
-  "Here is that transaction on Solana Explorer."
- ],
- [
-  "Check-in panel: Claude's nudge, the owner replies \"All good, just a busy week.\", Claude answers",
-  "Claude nudges the owner to check in. It has no keys and cannot reset the timer.",
-  "Claude nudges the owner to check in, but it has no keys. It can't reset the timer itself."
- ],
- [
-  "Review of the check-in (Moves funds: no), Sign check-in, the countdown jumps back up",
-  "The owner signs a check-in. The timer starts over.",
-  "One signature from the owner, and the timer starts over."
- ],
- [
-  "The countdown runs to zero, the status turns to Check-in overdue (grace), then Unlocked for heirs",
-  "The owner goes quiet. Check-in missed, grace period over: unlocked. (Two minutes, sped up about 15x.)",
-  "Now the owner goes quiet. The check-in is missed, the grace period runs out, and the vault unlocks."
- ],
- [
-  "Role switch to Heir A: Your share is ready, review with simulation and Claude, Sign and claim; the deed stamps Claiming",
-  "Heir A claims 60%. The first claim freezes the pot, so every share uses the same balance.",
-  "Heir A claims sixty percent. The first claim freezes the balance, so every share is computed the same way."
- ],
- [
-  "Role switch to Heir B: review, Sign and claim; the deed stamps Settled, both heirs Claimed: yes",
-  "Heir B claims last. The vault settles.",
-  "Heir B claims the rest, and the vault settles."
- ],
- [
-  "Solana Explorer: Heir B's claim transaction, balance changes",
-  "Heir B's claim on Solana Explorer.",
-  "Every payout is on chain."
- ],
- [
-  "Back to the Owner: Close the settled vault card, review with simulation and Claude, Sign and close; the deed returns to No vault yet",
-  "The owner closes the settled vault. Its rent deposit goes back to the owner.",
-  "Finally the owner closes the settled vault, and its rent deposit comes back."
- ],
- [
-  "Architecture diagram: browser (simulate, Claude explains, you sign), server routes with no keys, the Heirloom program and vault PDA on devnet, the vault life",
-  "An Anchor program on devnet. A Next.js app with a generated client. Claude has no keys.",
-  "Under the hood: an Anchor program, a Next.js app with a generated client, and Claude with no keys and no signing power."
- ],
- [
-  "Card: 39 tests, 340,000 fuzz cases, verified build hash, review result: no Critical, High or Medium findings (AI-assisted internal review and an independent AI audit, not a paid human audit)",
-  "39 tests. 340,000 fuzz cases. AI-assisted review and an independent AI audit: no Critical, High or Medium. Not a human audit.",
-  "Thirty-nine tests, long fuzzing, and two AI reviews with nothing critical, high or medium. Not a paid human audit."
- ],
- [
-  "The public repo on GitHub: SECURITY_REVIEW.md deployment facts, the three equal hashes highlighted, then the findings table, all Fixed or documented",
-  "The devnet program hash equals a reproducible build of the public commit.",
-  "Anyone can check that devnet runs the public code."
- ],
- [
-  "Card: Devnet only, on purpose. Test SOL only, mainnet waits for a paid human audit; AI-assisted review; demo timer; not a legal will",
-  "Devnet only. Mainnet waits for a paid human audit.",
-  "It runs on devnet only. Mainnet waits for a paid human audit."
- ],
- [
-  "End card: Heirloom, app and repo addresses, program id, credit to the MLH x Solana microgrant",
-  "heirloom-nine-gray.vercel.app  |  github.com/seunghyeon1004/heirloom  |  Built under an MLH x Solana microgrant",
-  "Try it on devnet. Built under an MLH and Solana microgrant. Thank you."
- ]
-]
+{
+  "01-question": ["A low sun above engraved waves. A question for the owner.", "Who could reach your crypto if you died?", "If you died tomorrow, could your family reach your crypto?"],
+  "02-heirloom": ["Heirloom title. The horizon rises into the vault's cobalt sky.", "An inheritance vault on Solana devnet.\nCheck in to keep it locked.", "Heirloom lets you name heirs and keep control by checking in."],
+  "03-shares": ["Live setup. Four demo wallets, default heirs, short interval and grace.", "The owner sets aside 0.2 test SOL.\nHeir A gets 60% and Heir B gets 40%.", "Here the owner sets aside test funds for two heirs, split sixty and forty percent."],
+  "04-before-you-sign": ["Creation review, simulation result, live explanation and signature.", "The app simulates the transaction.\nClaude explains it. The owner signs.", "Before signing, the owner can see where the money will go. The app runs a simulation and Claude explains the result."],
+  "05-sealed": ["The live deed turns cobalt. Timer and sun at the top of the cycle.", "The countdown includes the grace period.", "The clock shows how long until heirs can claim."],
+  "06-deposit": ["Owner sheet, deposit review and refreshed vault balance.", "The owner adds 4 devnet USDC.\nA deposit also resets the clock.", "The owner adds four devnet USDC. The deposit also restarts the clock."],
+  "07-check-in": ["Claude's check-in prompt, heartbeat review, signature and reset.", "The owner can also check in without moving funds.\nClaude cannot sign.", "A signed check-in buys more time without moving any money. Claude cannot sign it."],
+  "08-sunset": ["Continuous active countdown to the check-in deadline. Follow the sun.", "The owner misses the 90-second check-in.\nDemo timer at {speed} speed.", "This time the owner goes quiet. Watch the sun sink as the deadline approaches."],
+  "09-grace": ["The same view at dusk, through the last second of grace.", "30 seconds of grace at {speed} speed.\nThe owner can still check in.", "At dusk, the owner still has thirty seconds to check in."],
+  "10-inheritance": ["Gold replaces dusk. The two bands show proportional shares.", "Grace ends. Each heir can now claim\nwith their own wallet.", "Now either heir can claim. The bands show how much each receives."],
+  "11-heir-link": ["Copy heir link, then the actual linked page as Heir A with the address notice.", "The link opens the vault for Heir A.\nIt gives no signing rights.", "The owner shares a link. It shows the vault, but only a named heir can claim."],
+  "12-first-claim": ["Heir A reviews and signs the SOL claim. The deed enters claiming.", "Heir A claims 60% of the SOL.\nThat first claim fixes the SOL split.", "The first claim fixes the balance used to calculate both heirs’ shares of SOL."],
+  "13-heir-usdc": ["Heir A's USDC sheet, separate review and receipt.", "Heir A claims 60% of the USDC separately.", "With a separate signature, the same heir collects sixty percent of the test USDC."],
+  "14-second-heir": ["Heir B signs for the remaining USDC. Receipt follows.", "Heir B collects the remaining USDC.", "The second heir collects the remaining USDC."],
+  "15-last-claim": ["Heir B's SOL review and signature.", "Heir B signs for the last share of SOL.", "One last signature pays out the rest of the SOL."],
+  "16-settled": ["Quiet blue deed, total paid out and both shares marked claimed.", "Both heirs have been paid.", "The vault settles. Both shares are paid."],
+  "17-close": ["Owner's close panel, review, signature and return to the empty deed.", "The owner closes the vault in the app\nand gets the rent deposit back.", "The owner closes the vault in the app and gets the account rent back."],
+  "18-program": ["Solana Explorer on devnet, successful program upgrade from the deployment record.", "Solana Explorer records the program upgrade\non December 21, 2026.", "This upgrade brought USDC to the devnet program."],
+  "19-evidence": ["Test counts, fuzz run and verified build hash for e9bdee6.", "The verified build and the deployed program\nhave the same hash.", "The team tested the compiled program. Its verified build hash matches the program running on devnet."],
+  "20-limits": ["Separate Phantom run, relay status and review limits.", "Devnet only. AI-assisted review.\nNo human audit or live e-mail delivery.", "The owner also tested with Phantom. The relay is off. There has been no human audit."],
+  "21-credits": ["Heirloom, app and source addresses, grant credit.", "Built under an MLH x Solana microgrant.", "Thank you to MLH and Solana."],
+  "skip": {
+    "06-deposit": ["Owner sheet with zero wallet and vault balances and the Circle link.", "The USDC sheet shows zero in both accounts.\nThis run uses test SOL only.", "The vault can also hold devnet USDC. This wallet has none, so we’ll follow just the SOL."],
+    "13-heir-usdc": ["Heir A's empty USDC sheet.", "No USDC was deposited.\nThere is no token claim to sign.", "The heir sees the same empty USDC balance. There is nothing else to claim."],
+    "14-second-heir": ["Heir B selected with the remaining SOL share ready.", "Heir B can claim the other 40%.", "The second heir can now collect the other forty percent."]
+  }
+}

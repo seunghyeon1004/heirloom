@@ -1,192 +1,523 @@
 [
   {
-    "clip": "01-problem.mp4",
+    "clip": "01-question.mp4",
     "take": "card-problem",
-    "in": 0.3,
-    "out": 8.3,
+    "ranges": [
+      {
+        "start": "loaded",
+        "seconds": 7,
+        "speed": 1,
+        "file": "card-problem-6229adf5-4a43-4628-8c99-661e45d8d770.webm",
+        "in": 1.0933676250000002,
+        "out": 8.093
+      }
+    ],
     "speed": 1,
     "starts": 0,
-    "seconds": 8,
-    "size": "1920,1080"
+    "seconds": 7,
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "02-idea.mp4",
+    "clip": "02-heirloom.mp4",
     "take": "card-idea",
-    "in": 0.18,
-    "out": 7.18,
+    "ranges": [
+      {
+        "start": "loaded",
+        "seconds": 6,
+        "speed": 1,
+        "file": "card-idea-da08f520-2024-429b-a14c-f1aa39a873b5.webm",
+        "in": 1.065520583,
+        "out": 7.066
+      }
+    ],
     "speed": 1,
-    "starts": 8,
-    "seconds": 7,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "03-live-app.mp4",
-    "take": "flow",
-    "in": 3.18,
-    "out": 8.19,
-    "speed": 1,
-    "starts": 15,
-    "seconds": 5,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "04-name-heirs.mp4",
-    "take": "flow",
-    "in": 8.19,
-    "out": 13.9,
-    "speed": 0.95,
-    "starts": 20,
+    "starts": 7,
     "seconds": 6,
-    "size": "1920,1080"
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "05-simulate-explain-sign.mp4",
-    "take": "flow",
-    "in": 13.9,
-    "out": 25.42,
-    "speed": 1.15,
-    "starts": 26,
+    "clip": "03-shares.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "setup",
+        "seconds": 8,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 3.8501338750000005,
+        "out": 11.85
+      }
+    ],
+    "speed": 1,
+    "starts": 13,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "04-before-you-sign.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "create.open",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 12.953006875,
+        "out": 15.953
+      },
+      {
+        "start": "create.ready",
+        "seconds": 9,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 16.975511667,
+        "out": 25.976
+      }
+    ],
+    "speed": 1,
+    "starts": 21,
+    "seconds": 12,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "05-sealed.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "sealed",
+        "seconds": 5,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 28.857922834,
+        "out": 33.858
+      }
+    ],
+    "speed": 1,
+    "starts": 33,
+    "seconds": 5,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "06-deposit.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "deposit.sheet",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 140.86552625000002,
+        "out": 143.866
+      },
+      {
+        "start": "deposit.ready",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 149.03005025,
+        "out": 153.03
+      },
+      {
+        "start": "deposited",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 155.870162667,
+        "out": 158.87
+      }
+    ],
+    "speed": 1,
+    "starts": 38,
     "seconds": 10,
-    "size": "1920,1080"
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "06-vault-sealed.mp4",
-    "take": "flow",
-    "in": 25.86,
-    "out": 30.86,
+    "clip": "07-check-in.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "checkin.sheet",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 160.43246925000003,
+        "out": 162.432
+      },
+      {
+        "start": "checkin.ready",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 167.53981950000002,
+        "out": 171.54
+      },
+      {
+        "start": "reset",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 174.935630459,
+        "out": 176.936
+      }
+    ],
     "speed": 1,
-    "starts": 36,
-    "seconds": 5,
-    "size": "1920,1080"
+    "starts": 48,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "07-explorer-create.mp4",
-    "take": "explorer",
-    "in": 3.83,
-    "out": 13.84,
-    "speed": 1.67,
-    "starts": 41,
+    "clip": "08-sunset.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "sun",
+        "end": "due",
+        "seconds": 9,
+        "speed": 9.523963282444445,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 177.49172625,
+        "out": 263.207
+      }
+    ],
+    "speed": 9.523963282444445,
+    "starts": 56,
+    "seconds": 9,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "09-grace.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "due",
+        "end": "gold",
+        "seconds": 6,
+        "speed": 4.8210425138333335,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 263.207395792,
+        "out": 292.134
+      }
+    ],
+    "speed": 4.8210425138333335,
+    "starts": 65,
     "seconds": 6,
-    "size": "1920,1080"
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "08-checkin-chat.mp4",
-    "take": "flow",
-    "in": 57.94,
-    "out": 69,
-    "speed": 1.23,
-    "starts": 47,
-    "seconds": 8.966667,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "09-checkin-signed.mp4",
-    "take": "flow",
-    "in": 71.16,
-    "out": 91.67,
-    "speed": 2.56,
-    "starts": 55.97,
-    "seconds": 8,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "10-timer-runs-out.mp4",
-    "take": "flow",
-    "in": 91.67,
-    "out": 208.33,
-    "speed": 14.58,
-    "starts": 63.97,
-    "seconds": 8,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "11-heir-a-claims.mp4",
-    "take": "flow",
-    "in": 207.56,
-    "out": 226.91,
-    "speed": 2.15,
-    "starts": 71.97,
-    "seconds": 9,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "12-heir-b-settles.mp4",
-    "take": "flow",
-    "in": 227.14,
-    "out": 246.96,
-    "speed": 2.48,
-    "starts": 80.97,
-    "seconds": 8,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "13-explorer-last-claim.mp4",
-    "take": "explorer",
-    "in": 32.66,
-    "out": 42.16,
-    "speed": 1.9,
-    "starts": 88.97,
-    "seconds": 5,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "14-owner-closes.mp4",
-    "take": "flow",
-    "in": 249.18,
-    "out": 265.36,
-    "speed": 2.02,
-    "starts": 93.97,
-    "seconds": 8,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "15-architecture.mp4",
-    "take": "card-architecture",
-    "in": 0.31,
-    "out": 9.31,
+    "clip": "10-inheritance.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "gold",
+        "seconds": 6,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 292.133650875,
+        "out": 298.134
+      }
+    ],
     "speed": 1,
-    "starts": 101.97,
-    "seconds": 9,
-    "size": "1920,1080"
+    "starts": 71,
+    "seconds": 6,
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "16-how-checked.mp4",
+    "clip": "11-heir-link.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "copy",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 299.422268959,
+        "out": 303.422
+      },
+      {
+        "start": "linked",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 304.770736584,
+        "out": 308.771
+      }
+    ],
+    "speed": 1,
+    "starts": 77,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "12-first-claim.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "solA.sheet",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 310.7658145,
+        "out": 312.766
+      },
+      {
+        "start": "solA.ready",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 317.88576249999994,
+        "out": 320.886
+      },
+      {
+        "start": "paidA",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 323.764660584,
+        "out": 325.765
+      }
+    ],
+    "speed": 1,
+    "starts": 85,
+    "seconds": 7,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "13-heir-usdc.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "tokenA.sheet",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 327.75305275,
+        "out": 329.753
+      },
+      {
+        "start": "tokenA.ready",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 335.88813408399994,
+        "out": 339.888
+      },
+      {
+        "start": "receivedA",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 343.212773709,
+        "out": 345.213
+      }
+    ],
+    "speed": 1,
+    "starts": 92,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "14-second-heir.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "tokenB.sheet",
+        "seconds": 1.5,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 347.248537292,
+        "out": 348.749
+      },
+      {
+        "start": "tokenB.ready",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 353.843652084,
+        "out": 356.844
+      },
+      {
+        "start": "receivedB",
+        "seconds": 1.5,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 360.160393292,
+        "out": 361.66
+      }
+    ],
+    "speed": 1,
+    "starts": 100,
+    "seconds": 6,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "15-last-claim.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "solB.sheet",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 363.624324959,
+        "out": 365.624
+      },
+      {
+        "start": "solB.ready",
+        "seconds": 4,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 371.23786099999995,
+        "out": 375.238
+      }
+    ],
+    "speed": 1,
+    "starts": 106,
+    "seconds": 6,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "16-settled.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "settled",
+        "seconds": 5,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 378.62725337499995,
+        "out": 383.627
+      }
+    ],
+    "speed": 1,
+    "starts": 112,
+    "seconds": 5,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "17-close.mp4",
+    "take": "usdc",
+    "ranges": [
+      {
+        "start": "close.sheet",
+        "seconds": 2,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 385.61561404199995,
+        "out": 387.616
+      },
+      {
+        "start": "close.ready",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 392.257288,
+        "out": 395.257
+      },
+      {
+        "start": "closed",
+        "seconds": 3,
+        "speed": 1,
+        "file": "usdc-a01eaef0-6c56-4399-8aa3-33703409ae79.webm",
+        "in": 399.144128917,
+        "out": 402.144
+      }
+    ],
+    "speed": 1,
+    "starts": 117,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "18-program.mp4",
+    "take": "explorer",
+    "ranges": [
+      {
+        "start": "upgrade",
+        "seconds": 6,
+        "speed": 1,
+        "file": "explorer-0d8c042d-a507-4a2a-84f1-ddd169c1e6d3.webm",
+        "in": 4.182257041999999,
+        "out": 10.182
+      }
+    ],
+    "speed": 1,
+    "starts": 125,
+    "seconds": 6,
+    "status": "probed",
+    "skipUsdc": false
+  },
+  {
+    "clip": "19-evidence.mp4",
     "take": "card-checked",
-    "in": 0.29,
-    "out": 9.29,
+    "ranges": [
+      {
+        "start": "loaded",
+        "seconds": 9,
+        "speed": 1,
+        "file": "card-checked-b6c71b6d-a91b-498a-87fb-8d3f0ec664e9.webm",
+        "in": 1.0636543339999998,
+        "out": 10.064
+      }
+    ],
     "speed": 1,
-    "starts": 110.97,
+    "starts": 131,
     "seconds": 9,
-    "size": "1920,1080"
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "17-verified-build.mp4",
-    "take": "docs",
-    "in": 0.79,
-    "out": 12.83,
-    "speed": 2.01,
-    "starts": 119.97,
-    "seconds": 6,
-    "size": "1920,1080"
-  },
-  {
-    "clip": "18-honest-scope.mp4",
+    "clip": "20-limits.mp4",
     "take": "card-scope",
-    "in": 0.2,
-    "out": 7.2,
+    "ranges": [
+      {
+        "start": "loaded",
+        "seconds": 8,
+        "speed": 1,
+        "file": "card-scope-b23397b2-6093-4599-9e71-4426f2954255.webm",
+        "in": 1.067527917,
+        "out": 9.068
+      }
+    ],
     "speed": 1,
-    "starts": 125.97,
-    "seconds": 7,
-    "size": "1920,1080"
+    "starts": 140,
+    "seconds": 8,
+    "status": "probed",
+    "skipUsdc": false
   },
   {
-    "clip": "19-end.mp4",
+    "clip": "21-credits.mp4",
     "take": "card-end",
-    "in": 0.32,
-    "out": 7.32,
+    "ranges": [
+      {
+        "start": "loaded",
+        "seconds": 6,
+        "speed": 1,
+        "file": "card-end-941905ec-a85d-4d0a-b844-c53b6eabb01e.webm",
+        "in": 1.0709043749999998,
+        "out": 7.071
+      }
+    ],
     "speed": 1,
-    "starts": 132.97,
-    "seconds": 7,
-    "size": "1920,1080"
+    "starts": 148,
+    "seconds": 6,
+    "status": "probed",
+    "skipUsdc": false
   }
 ]

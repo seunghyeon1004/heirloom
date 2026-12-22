@@ -1,15 +1,6 @@
-<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="card.css"><style>
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; margin-top: 72px; }
-.step { padding: 40px 40px 44px; }
-.step b { display: block; font-size: 26px; color: var(--muted); font-weight: 500; letter-spacing: 2px; margin-bottom: 18px; }
-.step span { font-size: 40px; line-height: 1.2; font-weight: 600; }
-.step.dark { background: var(--ink); color: var(--cotton); } .step.dark b { color: var(--coral); }
-</style></head><body><div class="frame">
-  <div class="kicker in d1">Heirloom</div>
-  <h1 class="in d1">A dead-man's switch for SOL, enforced by a Solana program.</h1>
-  <div class="steps">
-    <div class="step sheet in d2"><b>1</b><span>Lock SOL in a vault and name heirs with shares.</span></div>
-    <div class="step sheet in d3"><b>2</b><span>Check in now and then. Each check-in restarts the timer.</span></div>
-    <div class="step sheet dark in d4"><b>3</b><span>Stop checking in, and after a grace period each heir can claim.</span></div>
-  </div>
-</div></body></html>
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Heirloom</title><link rel="stylesheet" href="card.css">
+<body class="sky"><main>
+<small>Solana devnet</small>
+<h1>Heirloom</h1>
+<p>Name your heirs. Check in to keep the vault locked.<br>After a missed check-in and grace, they can claim.</p>
+</main><script src="horizon.js"></script></body></html>

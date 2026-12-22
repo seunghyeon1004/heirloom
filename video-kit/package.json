@@ -3,5 +3,10 @@
   "private": true,
   "type": "module",
   "description": "Records and cuts the page-only clips for the Heirloom demo video.",
-  "devDependencies": { "playwright": "1.66.0" }
+  "devDependencies": {
+    "@fontsource/dm-sans": "5.3.1",
+    "@fontsource/geist-mono": "5.3.1",
+    "@fontsource/instrument-serif": "5.3.1",
+    "playwright": "1.66.0"
+  }
 }

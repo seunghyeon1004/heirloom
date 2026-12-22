@@ -1,81 +1,49 @@
-# Heirloom demo video kit: request sheet for the video editor
+# Heirloom | Daybreak editor brief
 
-Please make one English video from these materials. Heirloom is a Solana inheritance vault built under an
-MLH x Solana microgrant; the video is a grant deliverable.
+Make one English video for the MLH x Solana microgrant. Start with [RUN.md](RUN.md) for capture and verification. Check the status above the clip table before using any media. Until the new cut succeeds, the existing MP4s and PNG cover are from December 16 and must stay out of the edit.
 
-## The brief
+## The cut
 
-- **Length:** 2:20 target; anything from **2:00 to 3:00** is fine. The clips already add up to 2:20.
-- **Frame:** 1920x1080, 30 fps, H.264 mp4.
-- **Order:** play the clips in `clips/` in file-name order (01, 02, ... 19). Each is already cut to its slot,
-  so no trimming is needed. Hard cuts, or crossfades of up to 0.3 s; keep the total between 2:00 and 3:00.
-- **Captions:** burn in `captions.srt` (one caption per shot, already timed). Large and plain: white text on a dark
-  translucent band at the bottom, about 44 px, at most two lines. The video must make sense with the sound off.
-- **Voiceover:** calm, clear English text-to-speech from `voiceover.txt`, one line per shot, starting at the time shown.
-  Unhurried. If a line runs long, shorten the spoken line and let the caption carry it; do not speed up the footage further.
-- **Music:** quiet background music under the voice (around -28 LUFS under a -16 LUFS voice), our own or CC0 only, nothing
-  copyrighted. Light effects at most: one soft click when a transaction is signed (shots 05, 09, 11, 12) and nothing else.
-- **Original audio:** the clips are silent. Do not add or boost any original audio.
-- **Footage:** every app and Explorer shot is real page capture of the live devnet app and Solana Explorer. No AI-generated
-  footage. A gentle push-in is fine on shots 05, 11 and 15; no zoom that hides what the page shows.
-- **Speed-ups:** shot 10 is the two-minute demo timer sped up 14.6x (the program's minimum interval is a demo value); its
-  caption says so. Do not remove that note.
-- **Text rules:** no middle dot character anywhere in titles, captions or the description. Credit MLH and Solana as in the
-  end card; no other third-party logos beyond what the pages show.
-- **Before publishing:** the owner watches and listens to the whole cut first.
+- Aim for 2:34 within a 2:00 to 3:00 limit. Deliver 1920x1080 at 30 fps, H.264 MP4.
+- Lay the 21 silent clips in filename order. Use hard cuts so the captions stay in sync, especially across shots 08 to 10. If a dissolve is needed, keep it within 0.3 s and preserve every cut time.
+- Burn in captions.srt. Use large plain white type around 44 px on a dark translucent bottom band, two lines at most. Check the signing controls stay readable. Watch once muted.
+- Use calm English text-to-speech from voiceover.txt, starting each line at its time. Allow about 2.3 words per second. Shorten a line if needed and let the caption carry the detail. Keep the picture timing.
+- Use quiet original or CC0 music only, around -28 LUFS under a -16 LUFS voice. No original page audio. Optional effects are limited to a soft click on the signing shots listed below.
+- Preserve the speed disclosures on 08 and 09. Only the live timer is accelerated. Review and payout beats cut past waiting time. Hold the same composition through the change from cobalt to dusk to gold.
+- Use real page footage only. No generated footage, desktop, terminal, wallet popup or added third-party logos. Avoid cropping the horizon or the share bands. No middle dots, em dashes, emoji, gradients or tracked uppercase in editorial text or graphics.
+- Keep the MLH and Solana credit on 21. **The owner watches and listens to the full film before publication.**
 
-## What is in this folder
+## Materials
 
-| File | What it is |
-|---|---|
-| `SCRIPT.md` | Shot list with timecodes, on-screen content, captions and voiceover per shot, the devnet signatures shown, honesty notes. |
-| `clips/*.mp4` | Nineteen page-only clips, 1920x1080, 30 fps, silent, in script order. `clips.json` lists each clip's source take, in and out points and speed. |
-| `captions.srt` | Burn-in captions, timed to the clips laid end to end. |
-| `voiceover.txt` | Voiceover lines with start times. |
-| `architecture.svg` | Architecture diagram (shot 15). |
-| `cover.png` | 16:9 cover image, 1920x1080. |
-| `record.mjs`, `cut.mjs`, `plan.json`, `text.json`, `gen_text.py`, `cards/`, `devnet.mts` | How the clips were made: Playwright `recordVideo` (bundled Chromium, headless, page only: no desktop, no terminal, no wallet popups), then ffmpeg cuts from named marks. |
+[The script](SCRIPT.md) lists the images, words and transaction evidence. The plan contains named source ranges. The text file in JSON holds both versions of the script. The cutter regenerates this table, clips.json, SCRIPT.md, captions.srt and voiceover.txt together. The cover is a separate 1920x1080 HTML composition. Cards use the app tokens and three local font packages. The architecture card is an alternate explainer outside this timeline.
 
 ## Clips
+<!-- generated -->
 
-| # | Clip | Seconds | Source | Speed |
-|---|---|---|---|---|
-| 1 | `01-problem.mp4` | 8.00 | card-problem | 1x |
-| 2 | `02-idea.mp4` | 7.00 | card-idea | 1x |
-| 3 | `03-live-app.mp4` | 5.00 | flow | 1x |
-| 4 | `04-name-heirs.mp4` | 6.00 | flow | 0.95x |
-| 5 | `05-simulate-explain-sign.mp4` | 10.00 | flow | 1.15x |
-| 6 | `06-vault-sealed.mp4` | 5.00 | flow | 1x |
-| 7 | `07-explorer-create.mp4` | 6.00 | explorer | 1.67x |
-| 8 | `08-checkin-chat.mp4` | 8.97 | flow | 1.23x |
-| 9 | `09-checkin-signed.mp4` | 8.00 | flow | 2.56x |
-| 10 | `10-timer-runs-out.mp4` | 8.00 | flow | 14.58x |
-| 11 | `11-heir-a-claims.mp4` | 9.00 | flow | 2.15x |
-| 12 | `12-heir-b-settles.mp4` | 8.00 | flow | 2.48x |
-| 13 | `13-explorer-last-claim.mp4` | 5.00 | explorer | 1.9x |
-| 14 | `14-owner-closes.mp4` | 8.00 | flow | 2.02x |
-| 15 | `15-architecture.mp4` | 9.00 | card-architecture | 1x |
-| 16 | `16-how-checked.mp4` | 9.00 | card-checked | 1x |
-| 17 | `17-verified-build.mp4` | 6.00 | docs | 2.01x |
-| 18 | `18-honest-scope.mp4` | 7.00 | card-scope | 1x |
-| 19 | `19-end.mp4` | 7.00 | card-end | 1x |
+**Cut and probed. Check the frames before handoff. Funded USDC version.**
 
-Total: 140 seconds.
+2:34 (154 seconds). Optional signing clicks on 04, 06, 07, 12, 13, 14, 15 and 17.
 
-## Retaking
-
-```
-cd video-kit && npm install            # Playwright only, for the recorder
-cd ../app && npx tsx ../video-kit/devnet.mts status   # demo wallets, balances, vault state (public data only)
-npx tsx ../video-kit/devnet.mts prep                  # the owner gives each heir 0.01 SOL for claim fees
-cd .. && node video-kit/record.mjs flow               # about 4 minutes, real devnet transactions
-node video-kit/record.mjs explorer
-node video-kit/record.mjs docs; node video-kit/record.mjs cards
-cd .. && node video-kit/cut.mjs
-```
-
-The demo wallets are throwaway devnet keypairs in `raw/personas.json` (gitignored, never printed, never shown on screen).
-The flow take hands them to the app through `localStorage`, the same place the app keeps its own demo wallets. Raw takes go
-to `raw/` (not committed). In and out points in `plan.json` are named marks from `raw/<take>.marks.json`, so a retake re-cuts
-without editing numbers; `text.json` holds the on-screen notes, captions and voiceover, and `gen_text.py` regenerates
-`captions.srt`, `voiceover.txt` and the SCRIPT table from it.
+| # | Start | Clip | Seconds | Source | Speed |
+|---|---|---|---|---|---|
+| 01 | 0:00 | `01-question.mp4` | 7 | card-problem | 1x |
+| 02 | 0:07 | `02-heirloom.mp4` | 6 | card-idea | 1x |
+| 03 | 0:13 | `03-shares.mp4` | 8 | usdc | 1x |
+| 04 | 0:21 | `04-before-you-sign.mp4` | 12 | usdc | 1x |
+| 05 | 0:33 | `05-sealed.mp4` | 5 | usdc | 1x |
+| 06 | 0:38 | `06-deposit.mp4` | 10 | usdc | 1x |
+| 07 | 0:48 | `07-check-in.mp4` | 8 | usdc | 1x |
+| 08 | 0:56 | `08-sunset.mp4` | 9 | usdc | 9.52x |
+| 09 | 1:05 | `09-grace.mp4` | 6 | usdc | 4.82x |
+| 10 | 1:11 | `10-inheritance.mp4` | 6 | usdc | 1x |
+| 11 | 1:17 | `11-heir-link.mp4` | 8 | usdc | 1x |
+| 12 | 1:25 | `12-first-claim.mp4` | 7 | usdc | 1x |
+| 13 | 1:32 | `13-heir-usdc.mp4` | 8 | usdc | 1x |
+| 14 | 1:40 | `14-second-heir.mp4` | 6 | usdc | 1x |
+| 15 | 1:46 | `15-last-claim.mp4` | 6 | usdc | 1x |
+| 16 | 1:52 | `16-settled.mp4` | 5 | usdc | 1x |
+| 17 | 1:57 | `17-close.mp4` | 8 | usdc | 1x |
+| 18 | 2:05 | `18-program.mp4` | 6 | explorer | 1x |
+| 19 | 2:11 | `19-evidence.mp4` | 9 | card-checked | 1x |
+| 20 | 2:20 | `20-limits.mp4` | 8 | card-scope | 1x |
+| 21 | 2:28 | `21-credits.mp4` | 6 | card-end | 1x |
