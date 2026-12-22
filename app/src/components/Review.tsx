@@ -77,26 +77,32 @@ export function Review({
     <section className="review" aria-live="polite" aria-label={`Review: ${tx.title}`}>
       <h3>{tx.title}</h3>
       <dl>
-        <dt>Network</dt>
-        <dd>Solana {CLUSTER_LABEL}</dd>
-        <dt>Signer and fee payer</dt>
-        <dd>{tx.signer.address}</dd>
+        <div>
+          <dt>Network</dt>
+          <dd>Solana {CLUSTER_LABEL}</dd>
+        </div>
+        <div className="signer">
+          <dt>Signer and fee payer</dt>
+          <dd>{tx.signer.address}</dd>
+        </div>
         {tx.rows.map(([k, v]) => (
-          <div key={k} style={{ display: 'contents' }}>
+          <div key={k}>
             <dt>{k}</dt>
             <dd>{v}</dd>
           </div>
         ))}
-        <dt>Simulation</dt>
-        <dd>
-          {!sim ? (
-            <span className="muted">running…</span>
-          ) : sim.ok ? (
-            <span className="sim-ok">would succeed{sim.unitsConsumed ? `, ${sim.unitsConsumed.toLocaleString()} compute units` : ''}</span>
-          ) : (
-            <span className="sim-fail">would fail: {sim.error}</span>
-          )}
-        </dd>
+        <div className="simulation">
+          <dt>Simulation</dt>
+          <dd>
+            {!sim ? (
+              <span className="muted">running…</span>
+            ) : sim.ok ? (
+              <span className="sim-ok">would succeed{sim.unitsConsumed ? `, ${sim.unitsConsumed.toLocaleString()} compute units` : ''}</span>
+            ) : (
+              <span className="sim-fail">would fail: {sim.error}</span>
+            )}
+          </dd>
+        </div>
       </dl>
       <div className="ai">
         <span className="who">Claude, before you sign</span>

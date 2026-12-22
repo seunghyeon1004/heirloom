@@ -21,12 +21,12 @@ export function WalletConnect() {
     );
   }
   return (
-    <span style={{ position: 'relative' }}>
+    <span className="wallet-picker">
       <button className="btn-quiet btn" onClick={() => setOpen(!open)} aria-expanded={open}>
         Use my wallet
       </button>
       {open && (
-        <span className="sheet" style={{ position: 'absolute', right: 0, top: '110%', zIndex: 'var(--z-dropdown)' as unknown as number, display: 'grid', gap: 8, minWidth: 240, padding: 16 }}>
+        <span className="sheet wallet-list">
           {wallets.length === 0 ? (
             <span className="small muted">No Solana wallet found in this browser. The demo wallets work without one.</span>
           ) : (

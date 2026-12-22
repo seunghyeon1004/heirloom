@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:surfpool": "tsx --test tests/*.test.mts",
+    "demo:reminder": "tsx scripts/reminder-demo.mts",
     "codegen": "node scripts/codama.mjs",
     "test:wallet": "tsx --test --test-concurrency=1 tests/wallet.e2e.mts",
     "compat:deployed": "tsx scripts/compat-deployed.mts",

@@ -86,6 +86,7 @@ export default function HeirloomApp() {
   const connected = useConnectedWallet(walletClient);
   const walletSigner = (connected?.signer ?? null) as TransactionSigner | null;
   const [ownerInput, setOwnerInput] = useState('');
+  const [ownerLink, setOwnerLink] = useState<Address | 'invalid' | null>(null);
   const [data, setData] = useState<Loaded | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [balances, setBalances] = useState<Record<string, bigint>>({});
@@ -95,13 +96,25 @@ export default function HeirloomApp() {
   const [activity, setActivity] = useState<{ sig: string; time: number | null; ok: boolean }[]>([]);
 
   useEffect(() => {
-    loadPersonas().then(setPersonas);
-    try {
-      const p = new URLSearchParams(location.search).get('as') as PersonaId | null;
-      if (p && PERSONAS.some((x) => x.id === p)) setWho(p);
-    } catch {
-      /* ignore */
-    }
+    let live = true;
+    loadPersonas().then((loaded) => {
+      if (!live) return;
+      const params = new URLSearchParams(location.search);
+      const persona = PERSONAS.find((p) => p.id === params.get('as'));
+      const owners = params.getAll('owner');
+      // Keep the linked owner selected when the recipient switches from a demo heir to My wallet.
+      if (owners.length === 1 && isAddress(owners[0])) {
+        setOwnerLink(owners[0]);
+        setOwnerInput(owners[0]);
+        setWho(persona?.id === 'heirB' ? 'heirB' : 'heirA');
+      } else if (owners.length) {
+        setOwnerLink('invalid');
+      } else if (persona) {
+        setWho(persona.id);
+      }
+      setPersonas(loaded);
+    });
+    return () => { live = false; };
   }, []);
 
   const me: TransactionSigner | null | undefined = who === 'wallet' ? walletSigner : personas?.[who];
@@ -175,9 +188,23 @@ export default function HeirloomApp() {
     setTimeout(refresh, 2500);
   }
 
+  const linkedOwner = who !== 'owner' && ownerAddr === ownerLink ? ownerAddr : null;
+  const linkedHeirs = linkedOwner && data?.snap?.data.owner === linkedOwner ? data.snap.data.heirs : null;
+  const linkedWallet = linkedHeirs?.some((h) => h.key === walletAddr) ? walletAddr : null;
+
+  // React to a matching connection or vault load, without overriding manual role changes on each poll.
   useEffect(() => {
-    if (who === 'wallet' && !walletSigner) setWho('owner');
-  }, [who, walletSigner]);
+    if (!linkedWallet) return;
+    setWho('wallet');
+    setPending(null);
+  }, [linkedWallet]);
+
+  useEffect(() => {
+    if (who === 'wallet' && !walletSigner) {
+      setWho(linkedOwner ? 'heirA' : 'owner');
+      setPending(null);
+    }
+  }, [who, walletSigner, linkedOwner]);
 
   if (!personas || !me) {
     return (
@@ -191,6 +218,9 @@ export default function HeirloomApp() {
   }
 
   const myBal = balances[who];
+  const needsWallet = !walletAddr && linkedHeirs && !linkedHeirs.some(
+    (h) => h.key === personas.heirA.address || h.key === personas.heirB.address,
+  );
 
   return (
     <>
@@ -205,7 +235,6 @@ export default function HeirloomApp() {
           <div className="wordmark">
             Heirloom <small>{CLUSTER_LABEL} prototype</small>
           </div>
-          <div className="bar-spacer" />
           <div className="groove" role="group" aria-label="Act as">
             {PERSONAS.map((p) => (
               <button key={p.id} aria-pressed={who === p.id} onClick={() => { setWho(p.id); setPending(null); }} title={p.role}>
@@ -233,8 +262,15 @@ export default function HeirloomApp() {
 
       <main className="main">
         <div className="stack">
-          <Deed view={view} snap={data?.snap ?? null} loading={!data} error={loadErr} personas={personas} walletAddr={walletAddr} ownerAddr={ownerAddr} now={now} />
-          <section className="sheet">
+          {ownerLink === 'invalid' && <p className="notice" role="alert">This heir link is not valid</p>}
+          {linkedOwner && (
+            <div className="notice">
+              <p className="mono">{linkedOwner}</p>
+              <p>Opened from a link. Confirm this address with the owner.</p>
+            </div>
+          )}
+          <Deed isOwner={isOwnerRole} view={view} snap={data?.snap ?? null} loading={!data} error={loadErr} personas={personas} walletAddr={walletAddr} ownerAddr={ownerAddr} now={now} />
+          <section className="sheet activity-sheet">
             <div className="sheet-head">
               <h2>On-chain activity</h2>
               {data?.snap && (
@@ -282,7 +318,9 @@ export default function HeirloomApp() {
               <p className="muted small" style={{ marginTop: 8 }}>
                 {who === 'wallet'
                   ? 'Empty: your wallet\'s own vault. Paste another owner to act as their heir or guardian.'
-                  : 'Defaults to the demo Owner in this browser.'}
+                  : ownerInput && isAddress(ownerInput) && (who === 'heirA' || who === 'heirB')
+                    ? 'You are viewing this vault with a demo wallet. To use your own, connect it and select My wallet.'
+                    : 'Defaults to the demo Owner in this browser.'}
               </p>
               {walletAddr && (
                 <div className="row">
@@ -307,7 +345,13 @@ export default function HeirloomApp() {
             const asGuardian = who === 'guardian' || (who === 'wallet' && guardHere);
             return (
               <>
-                {asHeir && <HeirPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} balance={myBal} />}
+                {asHeir && (needsWallet ? (
+                  <section className="sheet">
+                    <h2>Connect the wallet the owner named</h2>
+                  </section>
+                ) : (
+                  <HeirPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} balance={myBal} />
+                ))}
                 {asGuardian && <GuardianPanel me={me} ownerAddr={ownerAddr} snap={snap} view={view} pending={pending} setPending={setPending} done={done} />}
                 {who === 'wallet' && !asHeir && !asGuardian && (
                   <section className="sheet">
@@ -328,7 +372,7 @@ export default function HeirloomApp() {
             </p>
             <div className="row">
               <button
-                className="btn-quiet btn"
+                className="btn-quiet btn-danger btn"
                 onClick={() => {
                   if (confirm('Forget the four demo wallets in this browser? Test SOL in them is lost.')) {
                     resetPersonas();
@@ -366,7 +410,51 @@ export default function HeirloomApp() {
 
 // ---------------- the deed ----------------
 
+function CopyHeirLink({ owner }: { owner: Address }) {
+  const [copied, setCopied] = useState(false);
+  const [manualLink, setManualLink] = useState('');
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 3000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function copy() {
+    const link = new URL('/', window.location.origin);
+    link.searchParams.set('owner', owner);
+    try {
+      await navigator.clipboard.writeText(link.href);
+      setManualLink('');
+      setCopied(true);
+    } catch {
+      setCopied(false);
+      setManualLink(link.href);
+    }
+  }
+
+  return (
+    <>
+      <button className="btn copy-link" onClick={copy}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+          <rect x="5.5" y="5.5" width="9" height="9" rx="1.5" />
+          <path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" />
+        </svg>
+        Copy heir link
+      </button>
+      <span role="status" className="small sim-ok">{copied && 'Heir link copied'}</span>
+      {manualLink && (
+        <label className="field">
+          Copy this heir link manually
+          <input className="mono" readOnly value={manualLink} onFocus={(event) => event.target.select()} />
+        </label>
+      )}
+    </>
+  );
+}
+
 function Deed({
+  isOwner,
   view,
   snap,
   loading,
@@ -376,6 +464,7 @@ function Deed({
   ownerAddr,
   now,
 }: {
+  isOwner: boolean;
   now: number;
   walletAddr: Address | null;
   view: VaultView | null;
@@ -385,7 +474,8 @@ function Deed({
   personas: Personas;
   ownerAddr: Address | null;
 }) {
-  const name = (a: string) => (a === walletAddr ? 'My wallet' : PERSONAS.find((p) => personas[p.id].address === a)?.label ?? short(a));
+  const alias = (a: string) => (a === walletAddr ? 'My wallet' : PERSONAS.find((p) => personas[p.id].address === a)?.label);
+  const name = (a: string) => alias(a) ?? short(a);
   if (loading) {
     return (
       <section className="sheet deed" aria-busy="true">
@@ -407,13 +497,12 @@ function Deed({
   if (!snap || !view) {
     return (
       <section className="sheet deed">
-        <span className="status">No vault yet</span>
-        <p className="count" aria-hidden="true">
-          --:--
-        </p>
-        <p className="count-label">
-          {ownerAddr ? `${name(ownerAddr)} has no Heirloom vault.` : ''} The owner creates one: heirs and their shares, how often to check in, and the SOL to protect.
-        </p>
+        <div className="deed-head">
+          <h1>Vault deed</h1>
+          <span className="status">No vault yet</span>
+        </div>
+        <p className="empty-title">{isOwner ? 'Your vault is not set up yet.' : ownerAddr && `${name(ownerAddr)} has no Heirloom vault.`}</p>
+        <p className="count-label">{isOwner ? 'You choose' : 'The owner chooses'} the heirs, their shares, how often to check in, and the SOL to protect.</p>
       </section>
     );
   }
@@ -445,17 +534,20 @@ function Deed({
   const pausedNow = view.pausedUntil > now;
   return (
     <section className="sheet deed" aria-label="Vault">
+      <div className="deed-head">
+        <h1>Vault deed</h1>
+        <span className="status" data-phase={view.phase}>
+          {guardianHold ? 'Paused by guardian' : phaseText[view.phase]}
+        </span>
+      </div>
       {(view.phase === 'settled' || view.phase === 'claiming') && <span className="seal">{view.phase === 'settled' ? 'Settled' : 'Claiming'}</span>}
-      <span className="status" data-phase={view.phase}>
-        {guardianHold ? 'Paused by guardian' : phaseText[view.phase]}
-      </span>
       <p className="count" aria-live="off">
         {view.phase === 'active' || view.phase === 'grace' ? clock(view.secondsToUnlock) : `${formatSol(view.phase === 'claiming' || view.phase === 'settled' ? d.claimSnapshot : view.pot)} SOL`}
       </p>
       <p className="count-label">{label}</p>
       {(view.phase === 'active' || view.phase === 'grace') && (
         <>
-          <div className="rail-top"><span className="due" style={{ left: `${dueAt * 100}%` }}>Check-in due</span></div>
+          <div className="rail-top"><span className="due" style={{ left: `clamp(4em, ${dueAt * 100}%, 100% - 4em)` }}>Check-in due</span></div>
           <div className="rail" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Time elapsed toward unlock">
             <span data-phase={view.phase} style={{ transform: `scaleX(${progress})` }} />
             <i className="due-mark" style={{ left: `${dueAt * 100}%` }} />
@@ -466,7 +558,11 @@ function Deed({
           </div>
         </>
       )}
-      <table className="ledger">
+      <div className="ledger-head">
+        <h2>Heirs</h2>
+        {isOwner && ownerAddr === d.owner && <CopyHeirLink key={d.owner} owner={d.owner} />}
+      </div>
+      <table className="ledger" aria-label="Heir shares">
         <thead>
           <tr>
             <th>Heir</th>
@@ -479,7 +575,8 @@ function Deed({
           {view.heirs.map((h) => (
             <tr key={h.key}>
               <td>
-                {name(h.key)} <span className="muted mono small">{short(h.key)}</span>
+                {alias(h.key) && <strong>{alias(h.key)} </strong>}
+                <span className="muted mono" title={h.key}>{short(h.key)}</span>
               </td>
               <td className="num">{(h.shareBps / 100).toFixed(h.shareBps % 100 ? 2 : 0)}%</td>
               <td className="num">{formatSol(h.estimateLamports)}</td>
@@ -641,7 +738,7 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
       },
       rows: [
         ['Program', 'Heirloom initialize + deposit'],
-        ['Heirs', hs.map((h) => `${short(h.key)} ${h.shareBps / 100}%`).join(', ')],
+        ['Heirs', hs.map((h) => `${h.key} ${h.shareBps / 100}%`).join('\n')],
         ['Check-in every', human(Number(interval))],
         ['Grace period', human(Number(grace))],
         ['Guardian', guardian ? short(guardian) : 'none'],
@@ -663,7 +760,7 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
       {pending ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Vault created')} />
       ) : (
-        <div className="form" style={{ marginTop: 16 }}>
+        <div className="form setup">
           {heirs.map((h, i) => (
             <div className="heir-row" key={i}>
               <label className="field">
@@ -676,14 +773,14 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
               </label>
             </div>
           ))}
-          <div className="row" style={{ marginTop: 0 }}>
+          <div className="row share-actions">
             {heirs.length < 5 && (
               <button className="btn" onClick={() => setHeirs([...heirs, { key: '', pct: '0' }])}>
                 Add heir
               </button>
             )}
             {heirs.length > 1 && (
-              <button className="btn-quiet btn" onClick={() => setHeirs(heirs.slice(0, -1))}>
+              <button className="btn-quiet btn-danger btn" onClick={() => setHeirs(heirs.slice(0, -1))}>
                 Remove last
               </button>
             )}
@@ -713,7 +810,7 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
               </select>
             </label>
           </div>
-          <div className="grid-2">
+          <div className="grid-2 deposit-fields">
             <label className="field">
               SOL to lock now
               <input inputMode="decimal" value={deposit} aria-invalid={amount == null} onChange={(e) => setDeposit(e.target.value)} />
@@ -803,7 +900,7 @@ function CheckIn({ me, view, setPending, pending, done }: PanelProps & { snap: V
             <p>{m.text}</p>
           </div>
         ))}
-        {busy && <div className="card"><div className="skeleton" style={{ height: '3em', width: 260 }} /></div>}
+        {busy && <div className="card"><div className="skeleton" style={{ height: '3em', maxWidth: 260 }} /></div>}
         {err && <p className="error">{err}</p>}
       </div>
       {mine && pending ? (
@@ -821,12 +918,12 @@ function CheckIn({ me, view, setPending, pending, done }: PanelProps & { snap: V
               talk(h);
             }}
           >
-            <input aria-label="Reply to Claude" placeholder="Reply, for example: all good, just busy" value={draft} onChange={(e) => setDraft(e.target.value)} style={{ flex: '1 1 220px' }} />
+            <input aria-label="Reply to Claude" placeholder="Reply, for example: all good, just busy" value={draft} onChange={(e) => setDraft(e.target.value)} />
             <button className="btn" type="submit" disabled={busy || !draft.trim()}>
               Send
             </button>
           </form>
-          <div className="row">
+          <div className="row sign-checkin">
             <button className="btn btn-primary" onClick={signCheckIn} disabled={!!pending}>
               Sign check-in
             </button>
@@ -879,7 +976,7 @@ function Funds({ me, view, pending, setPending, done }: PanelProps & { snap: Vau
             <button className="btn" onClick={() => go('withdraw')} disabled={!amount || !!pending}>
               Withdraw
             </button>
-            <button className="btn-quiet btn" onClick={() => go('cancel')} disabled={!!pending}>
+            <button className="btn-quiet btn-danger btn" onClick={() => go('cancel')} disabled={!!pending}>
               Close vault
             </button>
           </div>

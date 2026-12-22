@@ -6,6 +6,7 @@ A dead-man's switch for crypto inheritance on Solana. You lock SOL in a program-
 
 - Program (devnet): `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv` ([Explorer](https://explorer.solana.com/address/2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv?cluster=devnet))
 - Live demo: https://heirloom-nine-gray.vercel.app
+- [MLH x Solana microgrant completion report](docs/GRANT.md)
 - Demo video (December 2026, 2:20): https://youtu.be/Me1POXmxMo0
 - First video from the hackathon weekend: https://youtu.be/LiBoJAFgH70
 - Pitch deck: [docs/deck.pdf](docs/deck.pdf)

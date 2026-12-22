@@ -5,9 +5,25 @@ The relay pays the network fee. It holds **no key that can check anyone in**: th
 signed by the owner's own wallet, and the relay adds only its fee-payer signature, and only to a
 transaction it has checked.
 
+## Local reminder demo
+
+With the app dependencies installed and `target/deploy/heirloom.so` built, run
+`cd app && npm run demo:reminder` from the repository root.
+[The script](../app/scripts/reminder-demo.mts) creates a vault on an embedded, offline
+Surfpool network. It advances the chain clock in 15-second steps and checks the vault
+each time. When the check-in is 30 seconds away, one e-mail goes into an in-memory mailbox.
+
+The script reads the link from that message and calls the relay service directly.
+A temporary owner key signs the heartbeat. The script checks the new deadline and both
+balances on chain, then verifies that the relay rejects reuse without charging another fee.
+It stops the local network on exit. No e-mail leaves the process.
+
+**The relay is off on the live app.** Real e-mail delivery, scheduling infrastructure
+and e-mail enrolment are still not built.
+
 ## Flow
 
-1. The reminder job calls `relay.issueLink(owner)`. That makes a one-time nonce bound to the
+1. In the local demo, the reminder job calls `relay.issueLink(owner)`. That makes a one-time nonce bound to the
    owner's wallet and vault PDA, valid for 72 hours, and the e-mail carries `/checkin?n=<nonce>`.
 2. The owner opens the link (`app/src/app/checkin`). The page loads the owner, vault and fee payer
    from `GET /api/relay/link`. The owner connects the wallet; any other wallet is told to switch.
