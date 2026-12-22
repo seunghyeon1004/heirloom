@@ -107,11 +107,11 @@ export function CheckinRelay() {
   }
 
   return (
-    <main className="main" style={{ gridTemplateColumns: 'minmax(0, 640px)', justifyContent: 'center' }}>
+    <main className="relay">
       <section className="sheet">
         <h2>Check in to your Heirloom vault</h2>
         <p className="small muted">
-          Sign one transaction in your wallet to reset your vault&apos;s timer. Heirloom pays the network fee; your
+          Sign one transaction in your wallet to reset your vault&apos;s timer. Heirloom pays the network fee. Your
           signature is the only thing that can check you in. Solana {CLUSTER_LABEL}.
         </p>
         {info && (

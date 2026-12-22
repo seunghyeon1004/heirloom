@@ -61,7 +61,7 @@ export function useUsdc(ownerAddr: Address | null, me: Address | null) {
 
 function Notes({ heir }: { heir?: boolean }) {
   return (
-    <ul className="small muted" style={{ marginTop: 12, paddingLeft: 18 }}>
+    <ul className="small muted">
       {heir && <li>USDC that reaches the vault after the first USDC claim goes to the last heir who claims. If you expect a transfer to arrive, wait for it before you claim.</li>}
       <li>USDC is issued by Circle, which can freeze any USDC account, including the vault&apos;s. While it is frozen nothing can move.</li>
       <li>
@@ -91,7 +91,7 @@ export function UsdcOwner(props: Props) {
   const [amt, setAmt] = useState('10');
   const amount = parseUsdc(amt);
   const active = view.phase === 'active' || view.phase === 'grace' || view.phase === 'claimable';
-  if (!state) return <section className="sheet"><div className="skeleton" style={{ height: '5rem' }} /></section>;
+  if (!state) return <section className="sheet"><p className="muted">Loading USDC…</p></section>;
   if (!state.u.supported) return <Unsupported />;
   const inVault = state.u.vaultToken.amount;
   const mine = state.mine?.amount ?? 0n;
@@ -118,24 +118,25 @@ export function UsdcOwner(props: Props) {
   }
 
   return (
-    <section className="sheet" data-usdc="owner">
+    <section className="sheet funds" data-usdc="owner">
       <div className="sheet-head">
         <h2>USDC</h2>
-        <span className="small muted">devnet USDC only</span>
+        <span className="small muted">Devnet USDC only</span>
       </div>
       <dl className="facts">
         <dt>In the vault</dt>
-        <dd className="mono">{formatUsdc(inVault)} USDC{state.u.vaultToken.frozen ? ' (frozen by the issuer)' : ''}</dd>
+        <dd>{formatUsdc(inVault)} USDC{state.u.vaultToken.frozen ? ' (frozen by the issuer)' : ''}</dd>
         <dt>In your wallet</dt>
-        <dd className="mono">{formatUsdc(mine)} USDC</dd>
+        <dd>{formatUsdc(mine)} USDC</dd>
       </dl>
       {myAction && pending ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={finish('Done')} />
       ) : active ? (
         <>
-          <label className="field" style={{ marginTop: 12 }}>
-            Amount in USDC
+          <label className="field">
+            <span className="visually-hidden">Amount in USDC</span>
             <input inputMode="decimal" value={amt} aria-invalid={amount == null} onChange={(e) => setAmt(e.target.value)} />
+            <span aria-hidden="true">USDC</span>
           </label>
           <div className="row">
             <button className="btn" onClick={() => go('deposit')} disabled={!amount || !!pending || mine < (amount ?? 0n)}>
@@ -145,7 +146,7 @@ export function UsdcOwner(props: Props) {
               Withdraw USDC
             </button>
           </div>
-          <p className="small muted" style={{ marginTop: 8 }}>
+          <p className="small muted">
             Either one also counts as a check-in. Heirs get USDC by the same shares as SOL. &ldquo;Close vault&rdquo; above also returns the vault&apos;s USDC to you.
           </p>
         </>
@@ -165,7 +166,7 @@ export function UsdcHeir(props: Props & { balance?: bigint }) {
   const { state, reload } = useUsdc(ownerAddr, me.address);
   const idx = snap.data.heirs.findIndex((h) => h.key === me.address);
   if (idx < 0) return null;
-  if (!state) return <section className="sheet"><div className="skeleton" style={{ height: '5rem' }} /></section>;
+  if (!state) return <section className="sheet"><p className="muted">Loading USDC…</p></section>;
   if (!state.u.supported) return <Unsupported />;
   const u = state.u;
   const pay = tokenPayout(snap.data, u, idx);

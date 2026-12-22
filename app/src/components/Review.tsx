@@ -2,9 +2,12 @@
 
 // Every signature in Heirloom goes through this card: simulate on-chain, let Claude explain
 // in plain words, and only then ask for the signature.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Instruction, TransactionSigner } from '@solana/kit';
 import { simulate, sendAndConfirm, type Simulation } from '@/lib/tx';
+import { vaultAddress } from '@/lib/heirloom';
+import { usdcAccount } from '@/lib/usdc';
+import { engraving } from './Horizon';
 import { CLUSTER_LABEL } from '@/lib/config';
 
 export type PendingTx = {
@@ -30,6 +33,32 @@ export function Review({
   const [aiErr, setAiErr] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+  const action = tx.explain.action;
+  const closing = action === 'cancel' || action === 'close_settled';
+  const toVault = action === 'deposit' || action === 'token_deposit' || action === 'initialize';
+  const toToken = action === 'token_claim' || action === 'token_withdraw';
+  const toSigner = action === 'withdraw' || action === 'claim' || closing;
+  const amount = tx.rows.find(([key]) => ['Locked now', 'Amount', 'You receive', 'Returns to the owner'].includes(key));
+  const value = amount?.[1].match(/^.+? (?:SOL|USDC)\b/)?.[0] ?? amount?.[1];
+  const detail = amount?.[1].slice(value?.length).trim();
+
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.closest('section')?.scrollIntoView({ block: 'start' });
+    if (!toVault && !toToken) return;
+    let live = true;
+    async function recipient() {
+      if (toToken) return usdcAccount(tx.signer.address);
+      const vault = await vaultAddress(tx.signer.address);
+      return action === 'token_deposit' ? usdcAccount(vault) : vault;
+    }
+    recipient().then(address => { if (live) setDestination(address); })
+      .catch(() => { if (live) setDestination('Address unavailable'); });
+    return () => { live = false; };
+  }, [action, toToken, toVault, tx]);
 
   useEffect(() => {
     let live = true;
@@ -75,22 +104,43 @@ export function Review({
 
   return (
     <section className="review" aria-live="polite" aria-label={`Review: ${tx.title}`}>
-      <h3>{tx.title}</h3>
+      <div className="transaction">
+        <h3 ref={heading} tabIndex={-1}>{tx.title}</h3>
+        {value && <p className={value.length > 10 ? 'amount long' : 'amount'}>{value}</p>}
+        {detail && <p>{detail}</p>}
+        {engraving}
+      </div>
       <dl>
         <div>
           <dt>Network</dt>
           <dd>Solana {CLUSTER_LABEL}</dd>
         </div>
         <div className="signer">
-          <dt>Signer and fee payer</dt>
-          <dd>{tx.signer.address}</dd>
+          <dt>Signer and fee payer{toSigner && ' (recipient)'}</dt>
+          <dd className="mono">{tx.signer.address}</dd>
         </div>
-        {tx.rows.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
+        {(toVault || toToken) && (
+          <div className="signer">
+            <dt>{toToken ? 'Recipient USDC account' : action === 'token_deposit' ? 'Vault USDC account' : 'Vault account'}</dt>
+            <dd className="mono">{destination ?? 'Loading…'}</dd>
           </div>
-        ))}
+        )}
+        {tx.rows.map(row => {
+          if (row === amount) return null;
+          const [key, text] = row;
+          const full = key === 'Heirs' || key === 'SHA-256' || (key === 'Guardian' && text !== 'none');
+          return (
+            <div key={key} className={full ? 'signer' : undefined}>
+              <dt>{key}</dt>
+              <dd className={full ? 'mono' : undefined}>
+                {key === 'Heirs' ? text.split('\n').map(line => {
+                  const [address, percent] = line.split(' ');
+                  return <span className="heir-address" key={line}><span>{address}</span><b>{percent}</b></span>;
+                }) : text}
+              </dd>
+            </div>
+          );
+        })}
         <div className="simulation">
           <dt>Simulation</dt>
           <dd>
@@ -110,7 +160,7 @@ export function Review({
       </div>
       {err && <p className="error">{err}</p>}
       <div className="row" style={{ marginTop: 0 }}>
-        <button className="btn btn-primary" onClick={confirm} disabled={!sim || !sim.ok || sending} aria-busy={sending}>
+        <button className={closing ? 'btn btn-danger' : 'btn btn-primary'} onClick={confirm} disabled={!sim || !sim.ok || sending} aria-busy={sending}>
           {sending ? 'Signing and sending…' : tx.confirmLabel}
         </button>
         <button className="btn" onClick={onCancel} disabled={sending}>

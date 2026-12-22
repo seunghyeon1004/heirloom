@@ -27,6 +27,7 @@ import { UsdcHeir, UsdcOwner } from './Usdc';
 import { closeOut, type CloseOut } from '@/lib/usdc';
 import { walletClient } from '@/lib/wallet';
 import { useConnectedWallet } from '@solana/kit-plugin-wallet/react';
+import { Horizon } from './Horizon';
 import { WalletConnect } from './WalletConnect';
 import type { TransactionSigner } from '@solana/kit';
 
@@ -48,6 +49,8 @@ function clock(secs: number) {
 }
 
 function human(secs: number) {
+  if (secs === 1) return '1 second';
+  if (secs === 86400) return '1 day';
   if (secs < 120) return `${secs} seconds`;
   if (secs < 7200) return `${Math.round(secs / 60)} minutes`;
   if (secs < 172800) return `${Math.round(secs / 3600)} hours`;
@@ -78,6 +81,18 @@ function writeGuide(vault: string, text: string) {
   } catch {
     /* ignore */
   }
+}
+
+function LoadingVault() {
+  return (
+    <section className="sheet deed" aria-busy="true">
+      <div className="sky empty">
+        <h2>Heirloom</h2>
+        <p>Loading vault…</p>
+        <Horizon />
+      </div>
+    </section>
+  );
 }
 
 export default function HeirloomApp() {
@@ -209,30 +224,27 @@ export default function HeirloomApp() {
   if (!personas || !me) {
     return (
       <main className="main">
-        <div className="sheet deed" aria-busy="true">
-          <div className="skeleton" style={{ height: '1.4em', width: '40%' }} />
-          <div className="skeleton" style={{ height: '5em', marginTop: 24 }} />
-        </div>
+        <LoadingVault />
       </main>
     );
   }
 
   const myBal = balances[who];
+  const firstLoadFailed = !data && !!loadErr;
+  const demoInOverview = data && !data.snap && !loadErr && !pending;
   const needsWallet = !walletAddr && linkedHeirs && !linkedHeirs.some(
     (h) => h.key === personas.heirA.address || h.key === personas.heirB.address,
   );
 
   return (
     <>
-      <svg width="0" height="0" aria-hidden="true" style={{ position: 'absolute' }}>
-        <filter id="press">
-          <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="1.6" />
-        </filter>
-      </svg>
       <header className="bar">
         <div className="bar-inner">
           <div className="wordmark">
+            <svg aria-hidden="true" viewBox="0 0 40 36" width="39" height="36" fill="currentColor">
+              <path d="M1 24a19 19 0 1 1 38 0H1M2 26h36v3H2zM6 31h28v2H6z" />
+              <path d="M10 24a10 10 0 0 1 20 0M5 24a15 15 0 1 1 30 0" fill="none" stroke="var(--surface)" strokeWidth="2" />
+            </svg>
             Heirloom <small>{CLUSTER_LABEL} prototype</small>
           </div>
           <div className="groove" role="group" aria-label="Act as">
@@ -261,7 +273,7 @@ export default function HeirloomApp() {
       </header>
 
       <main className="main">
-        <div className="stack">
+        <div className="stack overview">
           {ownerLink === 'invalid' && <p className="notice" role="alert">This heir link is not valid</p>}
           {linkedOwner && (
             <div className="notice">
@@ -297,9 +309,10 @@ export default function HeirloomApp() {
               </ul>
             )}
           </section>
+          {demoInOverview && <DemoGuide />}
         </div>
 
-        <div className="stack">
+        <div className="stack actions">
           {who !== 'owner' && (
             <section className="sheet">
               <label className="field">
@@ -334,10 +347,15 @@ export default function HeirloomApp() {
               )}
             </section>
           )}
-          {isOwnerRole && (
+          {firstLoadFailed && (
+            <section className="sheet">
+              <p className="error">Could not load vault details. Retrying every 5 seconds.</p>
+            </section>
+          )}
+          {!firstLoadFailed && isOwnerRole && (
             <OwnerPanel me={me} personas={personas} walletAddr={walletAddr} snap={data?.snap ?? null} view={view} loading={!data} pending={pending} setPending={setPending} done={done} balance={myBal} />
           )}
-          {!isOwnerRole && ownerAddr && (() => {
+          {!firstLoadFailed && !isOwnerRole && ownerAddr && (() => {
             const snap = data?.snap ?? null;
             const heirHere = !!snap && snap.data.heirs.some((h) => h.key === me.address);
             const guardHere = !!snap && snap.data.guardian.__option === 'Some' && snap.data.guardian.value === me.address;
@@ -364,26 +382,7 @@ export default function HeirloomApp() {
               </>
             );
           })()}
-          <section className="sheet">
-            <h3>How this demo works</h3>
-            <p className="small">
-              Four throwaway {CLUSTER_LABEL} wallets live in this browser so you can play every role. Switch roles in the top bar.
-              Every action is simulated, explained by Claude, then signed and sent to the Heirloom program.
-            </p>
-            <div className="row">
-              <button
-                className="btn-quiet btn-danger btn"
-                onClick={() => {
-                  if (confirm('Forget the four demo wallets in this browser? Test SOL in them is lost.')) {
-                    resetPersonas();
-                    location.reload();
-                  }
-                }}
-              >
-                Reset demo wallets
-              </button>
-            </div>
-          </section>
+          {!demoInOverview && <DemoGuide />}
         </div>
       </main>
       <footer className="footer">
@@ -393,6 +392,7 @@ export default function HeirloomApp() {
       </footer>
       {toast && (
         <div className="toast" role="status" onClick={() => setToast(null)}>
+          <button className="dismiss" aria-label="Dismiss notification" onClick={() => setToast(null)}>×</button>
           {toast.text}
           {toast.sig && (
             <>
@@ -405,6 +405,31 @@ export default function HeirloomApp() {
         </div>
       )}
     </>
+  );
+}
+
+function DemoGuide() {
+  return (
+    <section className="sheet demo">
+      <h3>How this demo works</h3>
+      <p className="small">
+        Four throwaway {CLUSTER_LABEL} wallets live in this browser so you can play every role. Switch roles in the top bar.
+        Every action is simulated, explained by Claude, then signed and sent to the Heirloom program.
+      </p>
+      <div className="row">
+        <button
+          className="btn-quiet btn-danger btn"
+          onClick={() => {
+            if (confirm('Forget the four demo wallets in this browser? Test SOL in them is lost.')) {
+              resetPersonas();
+              location.reload();
+            }
+          }}
+        >
+          Reset demo wallets
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -476,54 +501,59 @@ function Deed({
 }) {
   const alias = (a: string) => (a === walletAddr ? 'My wallet' : PERSONAS.find((p) => personas[p.id].address === a)?.label);
   const name = (a: string) => alias(a) ?? short(a);
-  if (loading) {
-    return (
-      <section className="sheet deed" aria-busy="true">
-        <div className="skeleton" style={{ height: '1.2em', width: '35%' }} />
-        <div className="skeleton" style={{ height: '5rem', marginTop: 24 }} />
-        <div className="skeleton" style={{ height: '6rem', marginTop: 24 }} />
-      </section>
-    );
-  }
   if (error && !snap) {
     return (
       <section className="sheet deed">
-        <h2>Could not read the vault</h2>
-        <p className="error">{error}</p>
-        <p className="small muted">The {CLUSTER_LABEL} RPC may be rate limiting. It retries every 5 seconds.</p>
+        <div className="sky empty">
+          <h2>Could not read the vault</h2>
+          <p>The {CLUSTER_LABEL} RPC may be rate limiting. It retries every 5 seconds.</p>
+          <Horizon />
+        </div>
+        <p className="error" role="alert">{error}</p>
       </section>
     );
   }
+  if (loading) return <LoadingVault />;
   if (!snap || !view) {
     return (
       <section className="sheet deed">
-        <div className="deed-head">
-          <h1>Vault deed</h1>
-          <span className="status">No vault yet</span>
+        <div className="sky empty">
+          <div className="deed-head">
+            <h1>Vault deed</h1>
+            <span className="status">No vault yet</span>
+          </div>
+          <p className="empty-title">{isOwner ? 'Your vault is not set up yet.' : ownerAddr && `${name(ownerAddr)} has no Heirloom vault.`}</p>
+          <p className="count-label">{isOwner ? 'You choose' : 'The owner chooses'} the heirs, their shares, how often to check in, and the SOL to protect.</p>
+          <Horizon />
         </div>
-        <p className="empty-title">{isOwner ? 'Your vault is not set up yet.' : ownerAddr && `${name(ownerAddr)} has no Heirloom vault.`}</p>
-        <p className="count-label">{isOwner ? 'You choose' : 'The owner chooses'} the heirs, their shares, how often to check in, and the SOL to protect.</p>
       </section>
     );
   }
   const d = snap.data;
-  const total = Number(d.checkinIntervalSecs) + Number(d.gracePeriodSecs);
-  const elapsed = Math.min(total, Math.max(0, total - view.secondsToUnlock));
-  const progress = total > 0 ? elapsed / total : 1;
-  const dueAt = total > 0 ? Number(d.checkinIntervalSecs) / total : 1;
-  const phaseText: Record<string, string> = {
+  // The guardian can move unlock without moving the check-in deadline.
+  const start = Number(d.lastHeartbeat);
+  const total = Math.max(1, view.unlockAt - start);
+  const progress = Math.max(0, 1 - view.secondsToUnlock / total);
+  const dueAt = (view.dueAt - start) / total;
+  const untilDue = Math.max(0, view.dueAt - now);
+  // The sun reaches the horizon at check-in due, then sinks until the actual unlock.
+  const sunOffset = now < view.dueAt
+    ? -50 - 31 * Math.min(1, untilDue / Math.max(1, view.dueAt - start))
+    : -50 + 60 * (now - view.dueAt) / Math.max(1, view.unlockAt - view.dueAt);
+  const timed = view.phase === 'active' || view.phase === 'grace';
+  const pausedNow = view.pausedUntil > now;
+  const guardianHold = timed && view.unlockAt > view.dueAt + Number(d.gracePeriodSecs);
+  const phaseText = {
     active: 'Sealed',
     grace: 'Check-in overdue',
     claimable: 'Unlocked for heirs',
     claiming: 'Heirs are claiming',
-    settled: 'Closed',
+    settled: 'Settled',
   };
-  const timerUnlock = view.dueAt + Number(d.gracePeriodSecs);
-  const guardianHold = (view.phase === 'active' || view.phase === 'grace') && view.pausedUntil > timerUnlock && now >= view.dueAt;
   const label = guardianHold
-    ? 'until heirs could claim. The guardian delayed the unlock; one check-in from the owner clears it.'
+    ? 'until heirs could claim. The guardian delayed the unlock. One check-in from the owner clears it.'
     : view.phase === 'active'
-      ? `until heirs could claim. Next check-in due in ${human(Math.max(0, view.dueAt - now))}.`
+      ? 'until heirs could claim'
       : view.phase === 'grace'
         ? 'left in the grace period. One check-in from the owner seals it again.'
         : view.phase === 'claimable'
@@ -531,91 +561,128 @@ function Deed({
           : view.phase === 'claiming'
             ? 'Shares are frozen on the balance at the first claim. The other heirs have one year from that claim.'
             : 'Every share is paid out. The vault is closed to new activity.';
-  const pausedNow = view.pausedUntil > now;
+  const sky = {
+    active: 'clock',
+    grace: 'clock dusk',
+    claimable: 'distribution unlocked',
+    claiming: 'distribution unlocked',
+    settled: 'distribution settled',
+  };
+  const amount = view.phase === 'settled' ? d.claimedTotal : view.phase === 'claimable' ? view.pot : d.claimSnapshot;
+  const figure = timed ? clock(view.secondsToUnlock)
+    : `${formatSol(amount)} SOL`;
+  const separateLabels = view.heirs.some(h => h.shareBps < 3300 || (!alias(h.key) && h.shareBps < 4000));
+  const shareLabel = (h: VaultView['heirs'][number]) => (
+    <><span title={h.key} className={alias(h.key) ? '' : 'mono'}>{name(h.key)}</span><strong>{h.shareBps / 100}%</strong></>
+  );
   return (
     <section className="sheet deed" aria-label="Vault">
-      <div className="deed-head">
-        <h1>Vault deed</h1>
-        <span className="status" data-phase={view.phase}>
-          {guardianHold ? 'Paused by guardian' : phaseText[view.phase]}
-        </span>
+      <div className={`sky ${sky[view.phase]}`}>
+        <div className="deed-head">
+          <h1 className="visually-hidden">Vault deed</h1>
+          <span className="status" data-phase={view.phase}>
+            {timed && <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <rect x="5" y="10" width="14" height="11" rx="2" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2" />
+            </svg>}
+            {phaseText[view.phase]}
+          </span>
+          {view.phase === 'active' && <span>Check-in due in {human(untilDue)}</span>}
+          {view.phase === 'grace' && guardianHold && <span>Paused by guardian</span>}
+        </div>
+        {view.phase === 'settled' && <p className="paid-label">Total paid out</p>}
+        <p className={`count ${figure.length > 9 ? 'long' : figure.length > 5 ? 'medium' : ''}`} aria-live="off">{figure}</p>
+        <p className="count-label">{label}</p>
+        {timed ? (
+          <>
+            <Horizon sunOffset={sunOffset} />
+            <div className="timeline">
+              <div className="rail-top"><span className="due" style={{ left: `clamp(4em, ${dueAt * 100}%, 100% - 4em)` }}>Check-in due</span></div>
+              <div className="rail" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Time elapsed toward unlock">
+                <i className="hatching" style={{ left: `${dueAt * 100}%` }} />
+                <span data-phase={view.phase} style={{ transform: `scaleX(${progress})` }} />
+                <i className="due-mark" style={{ left: `${dueAt * 100}%` }} />
+                <i className="pointer" style={{ left: `${progress * 100}%` }} />
+              </div>
+              <div className="rail-legend"><span>Last check-in</span><span>Heirs may claim</span></div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={`bands ${separateLabels ? 'compact' : ''}`} aria-hidden={separateLabels}>
+              {view.heirs.map(h => (
+                <div key={h.key} style={{ width: `${h.shareBps / 100}%` }}>
+                  {!separateLabels && shareLabel(h)}
+                </div>
+              ))}
+            </div>
+            {separateLabels && <div className="band-key">
+              {view.heirs.map(h => <div key={h.key}>{shareLabel(h)}</div>)}
+            </div>}
+          </>
+        )}
       </div>
-      {(view.phase === 'settled' || view.phase === 'claiming') && <span className="seal">{view.phase === 'settled' ? 'Settled' : 'Claiming'}</span>}
-      <p className="count" aria-live="off">
-        {view.phase === 'active' || view.phase === 'grace' ? clock(view.secondsToUnlock) : `${formatSol(view.phase === 'claiming' || view.phase === 'settled' ? d.claimSnapshot : view.pot)} SOL`}
-      </p>
-      <p className="count-label">{label}</p>
-      {(view.phase === 'active' || view.phase === 'grace') && (
-        <>
-          <div className="rail-top"><span className="due" style={{ left: `clamp(4em, ${dueAt * 100}%, 100% - 4em)` }}>Check-in due</span></div>
-          <div className="rail" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label="Time elapsed toward unlock">
-            <span data-phase={view.phase} style={{ transform: `scaleX(${progress})` }} />
-            <i className="due-mark" style={{ left: `${dueAt * 100}%` }} />
-          </div>
-          <div className="rail-legend">
-            <span>Last check-in</span>
-            <span>Heirs may claim</span>
-          </div>
-        </>
-      )}
-      <div className="ledger-head">
-        <h2>Heirs</h2>
-        {isOwner && ownerAddr === d.owner && <CopyHeirLink key={d.owner} owner={d.owner} />}
-      </div>
-      <table className="ledger" aria-label="Heir shares">
-        <thead>
-          <tr>
-            <th>Heir</th>
-            <th className="num">Share</th>
-            <th className="num">{view.phase === 'claiming' || view.phase === 'settled' ? 'Owed' : 'Today'}</th>
-            <th className="num">Claimed</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.heirs.map((h) => (
-            <tr key={h.key}>
-              <td>
-                {alias(h.key) && <strong>{alias(h.key)} </strong>}
-                <span className="muted mono" title={h.key}>{short(h.key)}</span>
-              </td>
-              <td className="num">{(h.shareBps / 100).toFixed(h.shareBps % 100 ? 2 : 0)}%</td>
-              <td className="num">{formatSol(h.estimateLamports)}</td>
-              <td className="num">{h.claimed ? 'yes' : 'no'}</td>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="register">
+        <div className="ledger-head">
+          <h2>Heirs</h2>
+          {isOwner && ownerAddr === d.owner && <CopyHeirLink key={d.owner} owner={d.owner} />}
+        </div>
+        <table className="ledger" aria-label="Heir shares">
+          <thead>
+            <tr>
+              <th>Heir</th>
+              <th className="num">Share</th>
+              <th className="num">{view.phase === 'claiming' || view.phase === 'settled' ? 'SOL owed' : 'SOL today'}</th>
+              <th className="num">Claimed</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      <dl className="facts">
-        <div>
-          <dt>Balance in vault</dt>
-          <dd>{formatSol(view.pot)} SOL</dd>
-        </div>
-        <div>
-          <dt>Check in every</dt>
-          <dd>{human(Number(d.checkinIntervalSecs))}</dd>
-        </div>
-        <div>
-          <dt>Grace period</dt>
-          <dd>{human(Number(d.gracePeriodSecs))}</dd>
-        </div>
-        <div>
-          <dt>Guardian</dt>
-          <dd>{d.guardian.__option === 'Some' ? `${name(d.guardian.value)}, ${d.pausesUsed} of 3 pauses used` : 'none'}</dd>
-        </div>
-        <div>
-          <dt>Handoff guide hash</dt>
-          <dd>{d.guideHash.some((b) => b !== 0) ? hex(d.guideHash).slice(0, 16) + '…' : 'not set'}</dd>
-        </div>
-        <div>
-          <dt>Vault account</dt>
-          <dd>
-            <a href={explorerAddress(snap.address)} target="_blank" rel="noreferrer">
-              {short(snap.address)}
-            </a>
-            {pausedNow ? ', guardian pause active' : ''}
-          </dd>
-        </div>
-      </dl>
+          </thead>
+          <tbody>
+            {view.heirs.map((h) => (
+              <tr key={h.key}>
+                <td>
+                  {alias(h.key) && <strong>{alias(h.key)} </strong>}
+                  <span className="muted mono" title={h.key}>{short(h.key)}</span>
+                </td>
+                <td className="num"><span className="share-bar" aria-hidden="true"><i style={{ width: `${h.shareBps / 100}%` }} /></span>{(h.shareBps / 100).toFixed(h.shareBps % 100 ? 2 : 0)}%</td>
+                <td className="num">{formatSol(h.estimateLamports)}</td>
+                <td className="num">{h.claimed ? 'yes' : 'no'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <dl className="facts">
+          <div>
+            <dt>Balance in vault</dt>
+            <dd>{formatSol(view.pot)} SOL</dd>
+          </div>
+          <div>
+            <dt>Check in every</dt>
+            <dd>{human(Number(d.checkinIntervalSecs))}</dd>
+          </div>
+          <div>
+            <dt>Grace period</dt>
+            <dd>{human(Number(d.gracePeriodSecs))}</dd>
+          </div>
+          <div>
+            <dt>Guardian</dt>
+            <dd>{d.guardian.__option === 'Some' ? `${name(d.guardian.value)}, ${d.pausesUsed} of 3 pauses used` : 'none'}</dd>
+          </div>
+          <div>
+            <dt>Handoff guide hash</dt>
+            <dd>{d.guideHash.some((b) => b !== 0) ? hex(d.guideHash).slice(0, 16) + '…' : 'not set'}</dd>
+          </div>
+          <div>
+            <dt>Vault account</dt>
+            <dd>
+              <a href={explorerAddress(snap.address)} target="_blank" rel="noreferrer">
+                {short(snap.address)}
+              </a>
+              {pausedNow ? ', guardian pause active' : ''}
+            </dd>
+          </div>
+        </dl>
+      </div>
     </section>
   );
 }
@@ -633,7 +700,7 @@ type PanelProps = {
 
 function OwnerPanel(props: PanelProps & { personas: Personas; walletAddr: Address | null; loading: boolean; balance?: bigint }) {
   const { snap, view, loading } = props;
-  if (loading) return <section className="sheet"><div className="skeleton" style={{ height: '8rem' }} /></section>;
+  if (loading) return <section className="sheet"><p className="muted">Loading vault details…</p></section>;
   if (!snap || !view) return <SetupForm {...props} />;
   return (
     <>
@@ -668,7 +735,7 @@ function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { sn
   }, [me, owner]);
   const withTokens = (plan?.ixs.length ?? 0) > 1;
   return (
-    <section className="sheet">
+    <section className="sheet close-out">
       <h2>Close the settled vault</h2>
       <p className="small muted">Every heir has claimed their SOL. Closing returns the vault&apos;s rent deposit to the owner and frees the address for a new vault.</p>
       {plan?.blocker && (
@@ -681,7 +748,7 @@ function CloseSettled({ me, snap, pending, setPending, done }: PanelProps & { sn
       ) : (
         <div className="row">
           <button
-            className="btn btn-primary"
+            className="btn btn-danger"
             disabled={!!pending || !plan || !!plan.blocker}
             onClick={() =>
               setPending({
@@ -741,7 +808,7 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
         ['Heirs', hs.map((h) => `${h.key} ${h.shareBps / 100}%`).join('\n')],
         ['Check-in every', human(Number(interval))],
         ['Grace period', human(Number(grace))],
-        ['Guardian', guardian ? short(guardian) : 'none'],
+        ['Guardian', guardian ?? 'none'],
         ['Locked now', `${deposit} SOL`],
       ],
       explain: {
@@ -765,7 +832,7 @@ function SetupForm({ me, personas, walletAddr, pending, setPending, done, balanc
             <div className="heir-row" key={i}>
               <label className="field">
                 Heir {i + 1} address
-                <input className="mono" value={h.key} aria-invalid={!isAddress(h.key)} onChange={(e) => setHeirs(heirs.map((x, j) => (j === i ? { ...x, key: e.target.value.trim() } : x)))} />
+                <input className="mono" title={h.key} value={h.key} aria-invalid={!isAddress(h.key)} onChange={(e) => setHeirs(heirs.map((x, j) => (j === i ? { ...x, key: e.target.value.trim() } : x)))} />
               </label>
               <label className="field">
                 Share %
@@ -888,19 +955,24 @@ function CheckIn({ me, view, setPending, pending, done }: PanelProps & { snap: V
 
   if (!canAct) return null;
   return (
-    <section className="sheet">
+    <section className="sheet checkin">
       <div className="sheet-head">
         <h2>Check-in</h2>
-        <span className="small muted">with Claude</span>
+        <span className="small muted">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+            <path d="M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V5ZM8 8h8m-8 4h5" />
+          </svg>
+          with Claude
+        </span>
       </div>
       <div className="thread" aria-live="polite">
         {thread.map((m, i) => (
-          <div className="card" data-from={m.role} key={i}>
+          <div className="message" data-from={m.role} key={i}>
             <span className="who">{m.role === 'owner' ? 'You' : 'Claude'}</span>
             <p>{m.text}</p>
           </div>
         ))}
-        {busy && <div className="card"><div className="skeleton" style={{ height: '3em', maxWidth: 260 }} /></div>}
+        {busy && <div className="message"><span className="small muted">Waiting for Claude…</span></div>}
         {err && <p className="error">{err}</p>}
       </div>
       {mine && pending ? (
@@ -918,7 +990,7 @@ function CheckIn({ me, view, setPending, pending, done }: PanelProps & { snap: V
               talk(h);
             }}
           >
-            <input aria-label="Reply to Claude" placeholder="Reply, for example: all good, just busy" value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <input aria-label="Reply to Claude" placeholder="Reply to Claude (optional)" value={draft} onChange={(e) => setDraft(e.target.value)} />
             <button className="btn" type="submit" disabled={busy || !draft.trim()}>
               Send
             </button>
@@ -959,15 +1031,16 @@ function Funds({ me, view, pending, setPending, done }: PanelProps & { snap: Vau
   }
 
   return (
-    <section className="sheet">
+    <section className="sheet funds">
       <h2>Funds</h2>
       {mine && pending ? (
         <Review tx={pending} onCancel={() => setPending(null)} onDone={done('Done')} />
       ) : (
         <>
-          <label className="field" style={{ marginTop: 12 }}>
-            Amount in SOL
+          <label className="field">
+            <span className="visually-hidden">Amount in SOL</span>
             <input inputMode="decimal" value={amt} aria-invalid={amount == null} onChange={(e) => setAmt(e.target.value)} />
+            <span aria-hidden="true">SOL</span>
           </label>
           <div className="row">
             <button className="btn" onClick={() => go('deposit')} disabled={!amount || !!pending}>
@@ -980,7 +1053,7 @@ function Funds({ me, view, pending, setPending, done }: PanelProps & { snap: Vau
               Close vault
             </button>
           </div>
-          <p className="small muted" style={{ marginTop: 8 }}>Any of these also counts as a check-in.</p>
+          <p className="small muted">Any of these also counts as a check-in.</p>
         </>
       )}
     </section>
