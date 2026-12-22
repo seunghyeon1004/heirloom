@@ -48,6 +48,8 @@ git clone https://github.com/seunghyeon1004/heirloom && cd heirloom && git check
 solana-verify build --library-name heirloom --arch v3 && solana-verify get-executable-hash target/deploy/heirloom.so
 ```
 
+Last repeated on 2026-12-22 from a fresh clone of `main` at `04751e3` (the program sources are unchanged since `e9bdee6`): the rebuilt file and the devnet program both hash to `e63e1a35f7cd559b8748a4b16d1e6ff4dde881c93b53b00d26f997dcb2678f34`.
+
 `solana-verify verify-from-repo` does the same in one step, but on this machine it failed before building: it clones into `/tmp`, which colima does not share with the build container ("chdir to cwd ... no such file or directory"). The manual clone-and-build above (in a folder under the home directory) is the equivalent check and matched. Remote (OtterSec API) verification is mainnet-only.
 
 ## Method
