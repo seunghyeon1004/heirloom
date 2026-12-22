@@ -27,4 +27,4 @@ The [deployment record](SECURITY_REVIEW.md#deployment-facts) and [README](../REA
 
 ## Deliverables
 
-[Repository](https://github.com/seunghyeon1004/heirloom) | [Live app](https://heirloom-nine-gray.vercel.app) | [Video](https://youtu.be/Me1POXmxMo0) | [DEV post](https://dev.to/seunghyeon1004/heirloom-building-a-dead-mans-switch-for-sol-and-the-three-bugs-review-found-47mp) | [LinkedIn](https://www.linkedin.com/feed/update/urn:li:activity:7538793528617766912/) | [X](https://x.com/baegseungh7061/status/2133027467992743981)
+[Repository](https://github.com/seunghyeon1004/heirloom) | [Live app](https://heirloom-nine-gray.vercel.app) | [Video](https://youtu.be/4Hv6fS21bJA) | [DEV post](https://dev.to/seunghyeon1004/heirloom-building-a-dead-mans-switch-for-sol-and-the-three-bugs-review-found-47mp) | [LinkedIn](https://www.linkedin.com/feed/update/urn:li:activity:7538793528617766912/) | [X](https://x.com/baegseungh7061/status/2133027467992743981)

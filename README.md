@@ -7,7 +7,8 @@ A dead-man's switch for crypto inheritance on Solana. You lock SOL in a program-
 - Program (devnet): `2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv` ([Explorer](https://explorer.solana.com/address/2GvFQtnM7cGaM9wso5iw6nMH5abo2aYKJRneZiWbQbKv?cluster=devnet))
 - Live demo: https://heirloom-nine-gray.vercel.app
 - [MLH x Solana microgrant completion report](docs/GRANT.md)
-- Demo video (December 2026, 2:20): https://youtu.be/Me1POXmxMo0
+- Demo video (22 December 2026, 2:34, current design, with USDC and the heir link): https://youtu.be/4Hv6fS21bJA
+- Earlier video (16 December 2026, 2:20, previous design): https://youtu.be/Me1POXmxMo0
 - First video from the hackathon weekend: https://youtu.be/LiBoJAFgH70
 - Pitch deck: [docs/deck.pdf](docs/deck.pdf)
 - Deploy tx (devnet, verified build of commit e9bdee6, 2026-12-21, SOL and USDC): [547fnQB…zpdCJ](https://explorer.solana.com/tx/547fnQBty1BYbLVbKkrojSFVuhQ3eZkZW6CkCgJFEdH8vXdcLrdzZLbhrWsmk3CaFoV4fnTvRfnCzzJ4QnFzpdCJ?cluster=devnet), IDL published on-chain. On-chain hash `e63e1a35…8f34` equals `solana-verify build` of the public commit (see `docs/SECURITY_REVIEW.md`). The earlier SOL-only deploy (commit f8b3ca7, 2026-12-11) had hash `c63f163e…e61c`.
