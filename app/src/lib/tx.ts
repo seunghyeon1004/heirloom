@@ -2,6 +2,8 @@
 // Uses a legacy message (no lookup tables needed) so every wallet and every RPC accepts it.
 import {
   getBase58Decoder,
+  isSolanaError,
+  SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE,
   isTransactionModifyingSigner,
   isTransactionSendingSigner,
   signAndSendTransactionMessageWithSigners,
@@ -81,7 +83,25 @@ export async function sendAndConfirm(feePayer: TransactionSigner, ixs: Instructi
   } else {
     const signed = await signTransactionMessageWithSigners(message);
     sig = getSignatureFromTransaction(signed);
-    await rpc.sendTransaction(getBase64EncodedWireTransaction(signed), { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+    const wire = getBase64EncodedWireTransaction(signed);
+    // A node that has not yet seen the blockhash refuses the preflight without running anything
+    // (no logs, zero compute units). The same signed bytes are safe to offer again: a signature
+    // lands at most once.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rpc.sendTransaction(wire, { encoding: 'base64', preflightCommitment: 'confirmed' }).send();
+        break;
+      } catch (e) {
+        const neverRan =
+          isSolanaError(e, SOLANA_ERROR__JSON_RPC__SERVER_ERROR_SEND_TRANSACTION_PREFLIGHT_FAILURE) &&
+          (e.context.logs?.length ?? 0) === 0 &&
+          !e.context.unitsConsumed;
+        if (!neverRan || attempt >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 900));
+        const { value } = await rpc.getSignatureStatuses([sig]).send();
+        if (value[0]) break;
+      }
+    }
   }
   const started = Date.now();
   while (Date.now() - started < 60_000) {

@@ -1269,6 +1269,8 @@ function GuardianPanel({ me, ownerAddr, snap, view, pending, setPending, done }:
   const isGuardian = snap.data.guardian.__option === 'Some' && snap.data.guardian.value === me.address;
   const open = view.phase === 'active' || view.phase === 'grace' || view.phase === 'claimable';
   const secs = Math.round(Number(mins) * 60);
+  // The program holds the unlock until now + pause; it does not add the pause to the unlock time.
+  const tooShort = view.phase !== 'claimable' && secs > 0 && secs <= view.secondsToUnlock;
   return (
     <section className="sheet">
       <h2>Guardian</h2>
@@ -1287,6 +1289,11 @@ function GuardianPanel({ me, ownerAddr, snap, view, pending, setPending, done }:
               Delay the unlock by (minutes)
               <input inputMode="numeric" value={mins} onChange={(e) => setMins(e.target.value)} aria-invalid={!(secs > 0 && secs <= 2592000)} />
             </label>
+            <p className="small muted" data-pause={tooShort ? 'no-effect' : 'holds'}>
+              {tooShort
+                ? `A pause counts from the moment you sign. Heirs cannot claim for another ${human(view.secondsToUnlock)} anyway, so a pause of ${human(secs)} would use one of your three pauses and change nothing. Choose a longer one.`
+                : 'A pause counts from the moment you sign: heirs cannot claim until it ends, even if the timer runs out first.'}
+            </p>
             <div className="row">
               <button
                 className="btn btn-primary"
@@ -1300,6 +1307,7 @@ function GuardianPanel({ me, ownerAddr, snap, view, pending, setPending, done }:
                     rows: [
                       ['Program', 'Heirloom guardian_pause'],
                       ['Delay', human(secs)],
+                      ['Effect', tooShort ? 'none: heirs could not claim before then anyway' : `heirs cannot claim for ${human(secs)} from signing`],
                       ['Pauses used', `${snap.data.pausesUsed} of 3`],
                     ],
                     explain: { action: 'guardian_pause', owner: ownerAddr, pauseSecs: secs },

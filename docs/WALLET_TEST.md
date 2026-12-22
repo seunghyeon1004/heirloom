@@ -77,8 +77,8 @@ delete `app/.phantom-check/`. "Add test SOL" works locally only if `app/.env.loc
 | # | Do this | You should see |
 |---|---------|----------------|
 | 14 | Click **Owner** (the demo Owner). In the setup form click **Name my wallet as heir 2**, and set **Guardian** to "My wallet". Create the vault with 0.02 SOL. | Toast "Vault created". The deed lists "My wallet" as an heir and as guardian. |
-| 15 | Click **My wallet**, then **Demo Owner's vault**. In **Guardian**, set 1 minute, **Review pause with Claude**, **Sign pause**, approve in Phantom. | Toast "Unlock delayed". "1 of 3 pauses used". |
-| 16 | Wait for the unlock (about 3 minutes), then **Review claim with Claude**, **Sign and claim**, approve. | Toast "Share claimed". Phantom receives 40% of the vault. |
+| 15 | Click **My wallet**, then **Demo Owner's vault**. In **Guardian**, set 5 minutes (a pause counts from signing, so it must be longer than the time left to change anything), **Review pause with Claude**, **Sign pause**, approve in Phantom. | Toast "Unlock delayed". "1 of 3 pauses used". |
+| 16 | Wait for the pause to end (about 5 minutes), then **Review claim with Claude**, **Sign and claim**, approve. | Toast "Share claimed". Phantom receives 40% of the vault. |
 
 ## E-mail check-in: Phantom co-signs, Heirloom pays the fee (3 minutes)
 
@@ -142,3 +142,35 @@ whatever the env says. Locally the same two variables go before `npm run dev`.
   3. The owner's close step only appears once both heirs have claimed their SOL, and nothing said
      so. Fixed after the run: while heirs are claiming, the owner's panel says when the close
      section will appear.
+
+## Second run, 2026-12-22: the steps the first run skipped
+
+- Tester and wallet as above; live app on the Daybreak build (`6fd0ade`); devnet. The tester
+  approved every Phantom popup by hand; an assistant drove the page.
+- Passed, each transaction finalized on devnet:
+  - Vault created with 0.05 SOL from Phantom (5):
+    `287AwFRMoFPLAZYjCMmxEMWHeqQC4rCE7A4REFC3m8u6vzD4fAGqBGhR4xYEYH8CVcEPryZ4RzAbRWbDj6BA6Jk8`
+  - A check-in on its own (8), countdown 1:41 back to 1:59:
+    `3xJLQBciQV7nebHMwGiFQcpA4Dcjq13S8xzasMFNZjee1baJJCqhpRiJJVqKynDLhD7k8DfpbnSFB9zBwNJzLfB8`
+  - Handoff guide drafted and its hash sealed (9):
+    `57D91GWpL8xw36X3WNAxZV2TsYbU1KkjLULhhhahhbxCahUXRTL6kjFtzk5NGHABE6Bz4tsXL8KvCEBfuVgSk6HD`
+  - Demo Owner's vault with Phantom as heir 2 and guardian, 0.02 SOL (14):
+    `2BytrDwGnuxkWQeGWkczLVRaGHptEk2Sf29RXGju7byzeQA8gAhMwdSLbfHfDoDa5UqS6sWi5cWmnmtPgDcgyby3`
+  - Guardian pause of 1 minute signed in Phantom (15), "1 of 3 pauses used":
+    `Ctfp2nvLrMtqenjHbuvv3YerMjP4ikVRqCcbF3qFAZAXx9fBEQoj8JhoS4cZgRnm6N25TZhrStzeDBxX3kgRGQi`
+  - Phantom claimed its 40% (16), balance up by 0.00792 SOL (0.008 less the fee), on the second try:
+    `51bSyzwXoTjEbyrhRrBpGPTNBsrQZkNV5YRvrii8jibRzpKxUPeYPB4UB7jtBDgHoPQANgPo5Q9fPJ2EihxzHh39`
+- Still not run: the e-mail check-in (17 to 19; the relay is off on the live app).
+- Problems found:
+  1. The first claim was refused after signing with "Solana error #-32002" (preflight failure, no
+     logs, zero compute units), although the review's simulation had passed; signing again
+     worked. The transaction never ran, which is what a node that has not yet seen the
+     blockhash answers; the cause was not confirmed beyond that. Fixed after the run: the app
+     offers the same signed transaction again up to three times when a preflight is refused
+     without running anything.
+  2. The 1-minute pause did not move the unlock: the vault opened at the original time. This is
+     how the program works, and row 16 above was wrong to expect a later unlock. A pause holds
+     the unlock until the signing time plus the pause; it is not added to the unlock time, so a
+     pause shorter than the time already left changes nothing and still uses one of the three
+     pauses. Fixed after the run: the guardian panel says so before signing, and the review
+     card has an "Effect" row.
